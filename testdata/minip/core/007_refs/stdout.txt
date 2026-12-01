@@ -1,0 +1,6 @@
+20|SCALAR
+1,2,3,4|ARRAY
+a,b|HASH
+x
+ARRAY
+4|5

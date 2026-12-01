@@ -1,0 +1,1 @@
+TFU|JSON::PP::Boolean|bool

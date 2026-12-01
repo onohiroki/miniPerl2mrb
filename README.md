@@ -1,0 +1,68 @@
+# miniPerl2mrb
+
+Perl 5 風のマクロ言語 **miniPerl** を mruby 4.0.0 のバイトコード（RITE 04.00）へ
+コンパイルする、純 Go のコンパイラプロジェクトです。実行系は
+[`go-mrbvm`](https://github.com/onohiroki/go-mrbvm)、バイトコード生成は
+[`go-mrbc/bytecode`](https://github.com/onohiroki/go-mrbc) を利用します。
+
+miniPerl は Perl 5 の互換処理系ではありません。アプリケーションに組み込む
+マクロ言語として、Perl 5 の**データモデルと式言語**だけを残した閉じた言語です。
+
+## いまの状態
+
+**v0.1 の仕様と差分テスト一式を先行整備しています。コンパイラ本体はこれからです。**
+
+- 仕様書: `docs/spec-v0.1.md`
+- 取捨選択: `docs/profile.md`
+- 構成: `docs/architecture.md`
+- テスト方針: `docs/testing.md`
+- ロードマップ: `docs/roadmap.md`
+- テスト: 肯定 119 本 + 負 27 本（`testdata/minip/`）
+- テストランナー: `cmd/perlcompat/`
+
+## 主要な決定
+
+- **ファイル I/O は v0.1 に入れない**。`open` / `<>` / `print FH` / `close` /
+  ファイルテスト / `system` / backticks は対象外。標準出力・標準エラー出力と
+  `@ARGV` / `$0` / `exit` だけをホストが提供する。
+- **最小 OO は v0.1 に入れる**。`bless`、`->method`、`@ISA`、`ref`、
+  `__PACKAGE__`、`BEGIN`、内部 `.pm` モジュール。
+- **Data::Dumper は組み込み**。`Dumper` と、`eval` を使わない専用データパーサ
+  `Load` / `LoadVars` を持つ。
+- **JSON は組み込み**。`JSON` / `JSON::PP` の最小互換 API。
+- **文字列 eval は入れない**。Data::Dumper のデータ読み込みも `eval` ではなく
+  専用パーサで行う。
+- **外部モジュールは実装しない**。テストでは `testdata/stublib/` のスタブで
+  置き換える。
+
+## テストの実行
+
+```sh
+make golden   # system Perl で stdout.txt / exit.txt を生成
+make test     # system Perl とゴールデンを比較（いまは Perl のみ）
+```
+
+将来 miniPerl の CLI ができたら、次のように同じテストを miniPerl でも実行します。
+
+```sh
+go run ./cmd/perlcompat -miniperl ./bin/miniperl
+```
+
+## リポジトリ構成
+
+```text
+miniPerl2mrb/
+├── cmd/perlcompat/       差分テストランナー
+├── docs/                 仕様・設計・テスト方針
+├── testdata/
+│   ├── stublib/          外部モジュールのテスト用スタブ
+│   ├── perlshim/         system Perl 側だけに足すテスト用シム
+│   └── minip/            差分テストプログラム
+└── Makefile
+```
+
+## 非目標
+
+CPAN 互換、Perl 5 の完全な文法、ファイル I/O、プロセス・ネットワーク、
+スレッド、型グロブ、シンボルテーブル、`local`、`state`、`format`、`tie`、
+`SUPER`、`AUTOLOAD`、`overload`、文字列 `eval` は対象外です。

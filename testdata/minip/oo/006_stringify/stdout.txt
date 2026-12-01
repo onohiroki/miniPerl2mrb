@@ -1,0 +1,2 @@
+Thing=HASH(0xADDR)
+Thing

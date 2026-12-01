@@ -1,0 +1,4 @@
+undef
+boom
+2|empty
+caught

@@ -1,0 +1,2 @@
+SCALAR|ARRAY|HASH|CODE|Regexp
+RThing

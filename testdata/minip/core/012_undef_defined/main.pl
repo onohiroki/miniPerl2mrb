@@ -1,0 +1,20 @@
+use strict;
+use warnings;
+
+my $x;
+print defined($x) ? "def" : "undef", "\n";
+$x = 0;
+print defined($x) ? "def" : "undef", "\n";
+$x = undef;
+print defined($x) ? "def" : "undef", "\n";
+my @a = (1, undef, 3);
+print scalar(@a), ":", defined($a[1]) ? "def" : "undef", "\n";
+my %h = (a => undef, b => 1);
+print exists($h{a}) ? "exists" : "missing", ":", defined($h{a}) ? "def" : "undef", "\n";
+delete $h{a};
+print exists($h{a}) ? "exists" : "missing", "\n";
+undef @a;
+print scalar(@a), "\n";
+my %g = (x => 1);
+undef %g;
+print scalar(keys %g), "\n";

@@ -1,0 +1,11 @@
+num-eq
+str-eq
+coerce
+3.5
+1
+32
+ababab
+1,2,3,4
+3
+x1y
+1

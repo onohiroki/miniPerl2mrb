@@ -1,0 +1,6 @@
+in:SO start
+in:inside
+in:SI end
+in:SO again
+in:x
+in:SI done

@@ -1,0 +1,7 @@
+42 16 5 493 150
+single ' quote
+double 42
+alpha,beta,gamma
+hello world|value=42
+line1
+line2

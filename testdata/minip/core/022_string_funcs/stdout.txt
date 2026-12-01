@@ -1,0 +1,5 @@
+bcd|2|2|6
+1|abc
+c|ab
+A|65|255|8
+AB|cd|Ef|gH

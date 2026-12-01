@@ -1,0 +1,1 @@
+hash slice is not supported

@@ -1,0 +1,21 @@
+use strict;
+use warnings;
+
+my $x = 10;
+my $rx = \$x;
+$$rx = 20;
+print "$x|", ref($rx), "\n";
+my @a = (1, 2, 3);
+my $ra = \@a;
+push @$ra, 4;
+print join(",", @a), "|", ref($ra), "\n";
+my %h = (a => 1);
+my $rh = \%h;
+$rh->{b} = 2;
+print join(",", sort keys %h), "|", ref($rh), "\n";
+my $nested = { list => [ { name => "x" } ] };
+print $nested->{list}[0]{name}, "\n";
+print ref($nested->{list}), "\n";
+my $copy = [ @a ];
+push @$copy, 5;
+print scalar(@a), "|", scalar(@$copy), "\n";
