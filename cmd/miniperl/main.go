@@ -6,6 +6,8 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strconv"
+	"strings"
 
 	"github.com/onohiroki/go-mrbc/bytecode"
 	"github.com/onohiroki/go-mrbvm/mrbvm"
@@ -106,8 +108,30 @@ func run(args []string) int {
 	}
 	state.DefineConst(nil, "ARGV", mrbvm.ArrayValue(values))
 	if _, err := state.Run(ctx, data); err != nil {
+		if code, ok := exitCode(err); ok {
+			return code
+		}
 		fmt.Fprintf(os.Stderr, "miniperl: %v\n", err)
 		return 1
 	}
 	return 0
+}
+
+func exitCode(err error) (int, bool) {
+	msg := err.Error()
+	const prefix = "#<P::Exit: exit "
+	i := strings.Index(msg, prefix)
+	if i < 0 {
+		return 0, false
+	}
+	rest := msg[i+len(prefix):]
+	j := strings.IndexByte(rest, '>')
+	if j < 0 {
+		return 0, false
+	}
+	n, convErr := strconv.Atoi(strings.TrimSpace(rest[:j]))
+	if convErr != nil {
+		return 0, false
+	}
+	return n, true
 }

@@ -255,7 +255,7 @@ func (c *Compiler) compileWhile(s *scope, st *syntax.WhileStmt) {
 	} else {
 		s.asm.jmpIf(bytecode.OpJMPNOT, truth, end)
 	}
-	s.loops = append(s.loops, loopInfo{breakLabel: end, continueLabel: continueLabel, redoLabel: start})
+	s.loops = append(s.loops, loopInfo{label: st.Label, breakLabel: end, continueLabel: continueLabel, redoLabel: start})
 	savedN, savedSP := s.nlocals, s.sp
 	s.pushLocals()
 	for _, child := range st.Body {
@@ -286,7 +286,7 @@ func (c *Compiler) compileFor(s *scope, st *syntax.ForStmt) {
 		c.emitTruthy(s, cond, truth)
 		s.asm.jmpIf(bytecode.OpJMPNOT, truth, end)
 	}
-	s.loops = append(s.loops, loopInfo{breakLabel: end, continueLabel: continueLabel, redoLabel: start})
+	s.loops = append(s.loops, loopInfo{label: st.Label, breakLabel: end, continueLabel: continueLabel, redoLabel: start})
 	savedN, savedSP := s.nlocals, s.sp
 	s.pushLocals()
 	for _, child := range st.Body {
@@ -338,7 +338,7 @@ func (c *Compiler) compileForeach(s *scope, st *syntax.ForeachStmt) {
 	c.emitModuleCall(s, "av_cell", []int{list, index}, cell)
 	s.emitMove(slot, cell)
 	s.asm.bind(bodyLabel)
-	s.loops = append(s.loops, loopInfo{breakLabel: end, continueLabel: continueLabel, redoLabel: bodyLabel})
+	s.loops = append(s.loops, loopInfo{label: st.Label, breakLabel: end, continueLabel: continueLabel, redoLabel: bodyLabel})
 	for _, child := range st.Body {
 		c.compileStmt(s, child)
 	}
@@ -357,7 +357,22 @@ func (c *Compiler) compileJump(s *scope, st *syntax.JumpStmt) {
 		c.failNode(st, "%s outside a loop", st.Kind)
 		return
 	}
-	loop := s.loops[len(s.loops)-1]
+	idx := len(s.loops) - 1
+	if st.Label != "" {
+		found := false
+		for i := len(s.loops) - 1; i >= 0; i-- {
+			if s.loops[i].label == st.Label {
+				idx = i
+				found = true
+				break
+			}
+		}
+		if !found {
+			c.failNode(st, "label %s not found for %s", st.Label, st.Kind)
+			return
+		}
+	}
+	loop := s.loops[idx]
 	switch st.Kind {
 	case "last":
 		s.asm.jmp(loop.breakLabel)

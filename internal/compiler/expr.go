@@ -93,7 +93,7 @@ func (c *Compiler) compileExpr(s *scope, e syntax.Expr, ctx exprContext, dst int
 	case *syntax.AnonymousSubExpr:
 		c.compileAnonymousSub(s, n, dst)
 	case *syntax.EvalExpr:
-		c.failNode(n, "eval is not supported yet")
+		c.compileEval(s, n, ctx, dst)
 	case *syntax.DoExpr:
 		c.compileDoExpr(s, n, ctx, dst)
 	case *syntax.MethodCallExpr:
@@ -215,6 +215,16 @@ func (c *Compiler) compileVar(s *scope, v *syntax.VarExpr, ctx exprContext, dst 
 		}
 		return
 	}
+	if v.Sigil == '$' && v.Name == "@" {
+		value := s.alloc(1)
+		c.emitModuleCall(s, "get_err", nil, value)
+		if ctx == contextList {
+			c.emitModuleCall(s, "list_from_value", []int{value}, dst)
+		} else {
+			s.emitMove(dst, value)
+		}
+		return
+	}
 	if isMatchVariable(v) {
 		c.compileMatchVariable(s, v, ctx, dst)
 		return
@@ -324,6 +334,10 @@ func (c *Compiler) compileTargetContainer(s *scope, v *syntax.VarExpr, dst int) 
 }
 
 func (c *Compiler) compileVarContainer(s *scope, v *syntax.VarExpr, dst int) {
+	if v.Sigil == '$' && v.Name == "@" && !v.Deref && v.Base == nil && v.Package == "" {
+		c.emitModuleCall(s, "err_cell", nil, dst)
+		return
+	}
 	if v.Deref || v.Base != nil {
 		c.compileDerefVar(s, v, dst)
 		return
@@ -966,6 +980,11 @@ func (c *Compiler) compileLValueWrite(s *scope, e syntax.Expr, value int) {
 			c.failNode(n, "array/hash assignment requires list context")
 			return
 		}
+		if n.Name == "@" {
+			discard := s.alloc(1)
+			c.emitModuleCall(s, "set_err", []int{value}, discard)
+			return
+		}
 		slot, level, ok := s.lookupLocalLevel(s.key(n))
 		if !ok {
 			if _, global := c.fileGlobals[s.key(n)]; global {
@@ -1370,6 +1389,45 @@ func (c *Compiler) compileChomp(s *scope, e *syntax.CallExpr, name string, dst i
 	c.emitModuleCall(s, "av_get", []int{pair, zero}, newValue)
 	c.compileLValueWrite(s, target, newValue)
 	c.emitModuleCall(s, "av_get", []int{pair, one}, dst)
+}
+
+func (c *Compiler) compileEval(s *scope, e *syntax.EvalExpr, ctx exprContext, dst int) {
+	c.compileEvalBody(s, e.Body, ctx, dst, e)
+}
+
+func (c *Compiler) compileEvalBody(s *scope, body []syntax.Stmt, ctx exprContext, dst int, node syntax.Node) {
+	child := newSubScope(c, s, s.packageName, true)
+	child.localScopes[0]["@::_"] = 1
+	child.emit(bytecode.OpENTER, uint32(2)<<18)
+	result := child.alloc(1)
+	c.compileBodyValue(child, body, contextList, result)
+	copy := child.alloc(1)
+	c.emitModuleCall(child, "av_copy_values", []int{result}, copy)
+	child.emit(bytecode.OpRETURN, uint32(copy))
+	child.emit(bytecode.OpSTOP)
+	if err := child.finish(); err != nil {
+		c.failNode(node, "%v", err)
+		return
+	}
+	index := s.irep.AddChild(child.irep)
+	lambda := s.alloc(1)
+	s.emit(bytecode.OpLAMBDA, uint32(lambda), uint32(index))
+	want := s.alloc(1)
+	switch ctx {
+	case contextVoid:
+		c.compileInteger(s, want, 0)
+	case contextList:
+		c.compileInteger(s, want, 2)
+	default:
+		c.compileInteger(s, want, 1)
+	}
+	ret := s.alloc(1)
+	c.emitModuleCall(s, "eval_block", []int{lambda, want}, ret)
+	if ctx == contextScalar || ctx == contextVoid {
+		c.emitModuleCall(s, "list_scalar", []int{ret}, dst)
+	} else {
+		s.emitMove(dst, ret)
+	}
 }
 
 func unsupportedFunction(name string) (string, bool) {

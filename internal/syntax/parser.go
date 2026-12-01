@@ -95,6 +95,28 @@ func (p *parser) parseStatements(stop Kind) []Stmt {
 
 func (p *parser) parseStmt() Stmt {
 	start := p.cur().Pos
+	if p.cur().Kind == Ident && p.peek(1).Kind == Colon {
+		label := p.cur().Text
+		switch p.peek(2).Text {
+		case "for", "foreach", "while", "until":
+			p.i += 2
+			if p.isIdent("while") || p.isIdent("until") {
+				st := p.parseWhile(start)
+				if w, ok := st.(*WhileStmt); ok {
+					w.Label = label
+				}
+				return st
+			}
+			st := p.parseFor(start)
+			if f, ok := st.(*ForeachStmt); ok {
+				f.Label = label
+			}
+			if f, ok := st.(*ForStmt); ok {
+				f.Label = label
+			}
+			return st
+		}
+	}
 	if p.isIdent("my") {
 		return p.finishSimple(p.parseMy(start))
 	}
@@ -116,7 +138,7 @@ func (p *parser) parseStmt() Stmt {
 	if p.isIdent("last") || p.isIdent("next") || p.isIdent("redo") {
 		kind := p.next().Text
 		label := ""
-		if p.cur().Kind == Ident {
+		if p.cur().Kind == Ident && !isModifier(p.cur()) {
 			label = p.next().Text
 		}
 		return p.finishSimple(&JumpStmt{node: node{start}, Kind: kind, Label: label})

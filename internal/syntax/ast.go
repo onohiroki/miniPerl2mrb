@@ -284,26 +284,29 @@ type WhileStmt struct {
 	Cond  Expr
 	Body  []Stmt
 	Until bool
+	Label string
 }
 
 func (*WhileStmt) stmtNode() {}
 
 type ForStmt struct {
 	node
-	Init Stmt
-	Cond Expr
-	Step Stmt
-	Body []Stmt
+	Init  Stmt
+	Cond  Expr
+	Step  Stmt
+	Body  []Stmt
+	Label string
 }
 
 func (*ForStmt) stmtNode() {}
 
 type ForeachStmt struct {
 	node
-	Var  *VarExpr
-	Decl bool
-	List Expr
-	Body []Stmt
+	Var   *VarExpr
+	Decl  bool
+	List  Expr
+	Body  []Stmt
+	Label string
 }
 
 func (*ForeachStmt) stmtNode() {}

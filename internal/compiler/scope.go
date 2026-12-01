@@ -8,6 +8,7 @@ import (
 )
 
 type loopInfo struct {
+	label         string
 	breakLabel    label
 	continueLabel label
 	redoLabel     label

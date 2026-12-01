@@ -18,6 +18,32 @@ module P
     end
   end
 
+  class ErrCell
+    attr_accessor :pos
+
+    def initialize
+      @pos = 0
+    end
+
+    def get
+      P.get_err
+    end
+
+    def set(value)
+      P.set_err(value)
+      @pos = 0
+      value
+    end
+
+    def value
+      P.get_err
+    end
+
+    def value=(v)
+      P.set_err(v)
+    end
+  end
+
   class AV
     attr_accessor :class_name
 
@@ -1225,6 +1251,34 @@ module P
     ""
   end
 
+  def self.get_err
+    @perl_err.nil? ? "" : @perl_err
+  end
+
+  def self.set_err(value)
+    @perl_err = str(value)
+  end
+
+  def self.err_cell
+    @err_cell ||= ErrCell.new
+  end
+
+  def self.eval_block(block, want)
+    w = int(want)
+    begin
+      result = block.call(P.new_av([]), w)
+      @perl_err = ""
+      return as_av(result)
+    rescue Die => e
+      @perl_err = e.message
+    rescue Exit
+      raise
+    rescue Exception => e
+      @perl_err = e.message
+    end
+    w == 2 ? P.new_av([]) : P.new_av([P.new_cell(nil)])
+  end
+
   def self.die(value = nil)
     raise Die, str(value)
   end
@@ -1367,7 +1421,7 @@ module P
     cells = as_av(list).cells
     i = int(index)
     while i < cells.length
-      out.push_cell(cells[i])
+      out.push_cell(Cell.new(cells[i].get))
       i += 1
     end
     out
@@ -1521,13 +1575,13 @@ module P
 
   def self.push_list(av, list)
     target = as_av(av)
-    as_av(list).cells.each { |cell| target.push_cell(cell) }
+    as_av(list).cells.each { |cell| target.push_cell(Cell.new(cell.get)) }
     target
   end
 
   def self.unshift_list(av, list)
     target = as_av(av)
-    target.unshift_cells(as_av(list).cells)
+    target.unshift_cells(as_av(list).cells.map { |cell| Cell.new(cell.get) })
     target
   end
 

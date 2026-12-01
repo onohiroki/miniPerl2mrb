@@ -253,7 +253,8 @@ func (c *Compiler) compileStmt(s *scope, st syntax.Stmt) {
 	case *syntax.SubStmt:
 		// Named subroutines are hoisted before top-level execution.
 	case *syntax.EvalStmt:
-		c.failNode(n, "eval is not supported yet")
+		tmp := s.alloc(1)
+		c.compileEvalBody(s, n.Body, contextVoid, tmp, n)
 	case *syntax.BeginStmt:
 		for _, child := range n.Body {
 			c.compileStmt(s, child)
