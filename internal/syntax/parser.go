@@ -325,6 +325,10 @@ func (p *parser) parseUse(pos Pos) Stmt {
 		p.fail(p.cur().Pos, "expected module name")
 		return nil
 	}
+	if module == "overload" {
+		p.fail(pos, "overload is not supported")
+		return nil
+	}
 	var args []Expr
 	for p.err == nil && p.cur().Kind != Semicolon && p.cur().Kind != RBrace && p.cur().Kind != EOF {
 		args = append(args, p.parseExpr(0))
@@ -439,6 +443,10 @@ func (p *parser) looksLikeCFor() bool {
 func (p *parser) parseSub(pos Pos) Stmt {
 	if p.peek(1).Kind == Ident && p.peek(2).Kind == LBrace {
 		name := p.peek(1).Text
+		if name == "AUTOLOAD" {
+			p.fail(pos, "AUTOLOAD is not supported")
+			return nil
+		}
 		p.i += 2
 		body := p.parseBlock()
 		return &SubStmt{node: node{pos}, Name: name, Body: body}
@@ -668,6 +676,16 @@ func (p *parser) parseUnary() Expr {
 		x := p.parseUnary()
 		return &IncExpr{node: node{t.Pos}, Op: t.Text, Target: x, Prefix: true}
 	}
+	if p.cur().Kind == Minus && p.peek(1).Kind == Ident {
+		name := p.peek(1).Text
+		if len(name) == 1 && strings.ContainsRune("efdrwxsztlbcpugkTBMAC", rune(name[0])) {
+			next := p.peek(2).Kind
+			if next == String || next == Var || next == LParen || next == Ident {
+				p.fail(p.cur().Pos, "file tests are not supported")
+				return nil
+			}
+		}
+	}
 	if p.cur().Kind == Bang || p.cur().Kind == Tilde || p.cur().Kind == Plus || p.cur().Kind == Minus {
 		t := p.next()
 		x := p.parseUnary()
@@ -724,17 +742,28 @@ func (p *parser) parsePostfix() Expr {
 			isLastIndex = v.Sigil == '$' && v.Name == "#"
 		}
 		if p.cur().Kind == LBrace && !isLastIndex {
-			pos := p.next().Pos
-			var key Expr
-			if p.cur().Kind == Ident {
-				t := p.next()
-				key = &LiteralExpr{node: node{t.Pos}, Value: t.Text}
-			} else {
-				key = p.parseExpr(0)
+			if v, ok := x.(*VarExpr); ok && (v.Sigil == '@' || v.Sigil == '%') {
+				p.fail(p.cur().Pos, "hash slice is not supported")
+				return nil
 			}
-			p.expect(RBrace, "}")
-			x = &HashIndexExpr{node: node{pos}, Base: x, Key: key}
-			continue
+			canHashIndex := false
+			switch x.(type) {
+			case *VarExpr, *IndexExpr, *HashIndexExpr:
+				canHashIndex = true
+			}
+			if canHashIndex {
+				pos := p.next().Pos
+				var key Expr
+				if p.cur().Kind == Ident {
+					t := p.next()
+					key = &LiteralExpr{node: node{t.Pos}, Value: t.Text}
+				} else {
+					key = p.parseExpr(0)
+				}
+				p.expect(RBrace, "}")
+				x = &HashIndexExpr{node: node{pos}, Base: x, Key: key}
+				continue
+			}
 		}
 		if v, ok := x.(*VarExpr); ok && v.Sigil == '$' && v.Name == "#" {
 			if p.cur().Kind == Var {
@@ -783,6 +812,10 @@ func (p *parser) parsePostfix() Expr {
 				}
 				x = &MethodCallExpr{node: node{pos}, Receiver: x, Name: name, Args: args}
 			default:
+				if p.cur().Kind == Star || p.cur().Kind == Var && (strings.HasPrefix(p.cur().Text, "@") || strings.HasPrefix(p.cur().Text, "$") || strings.HasPrefix(p.cur().Text, "%")) {
+					p.fail(pos, "postfix dereference is not supported")
+					return nil
+				}
 				p.fail(pos, "expected method, {, [, or ( after ->")
 			}
 			continue
@@ -938,6 +971,10 @@ func (p *parser) parsePrimary() Expr {
 			p.next()
 			return p.parseBuiltinCall(t.Pos, t.Text)
 		}
+		if msg, ok := unsupportedBareword(t.Text); ok {
+			p.fail(t.Pos, "%s", msg)
+			return nil
+		}
 		if p.peek(1).Kind == FatArrow {
 			p.next()
 			return &LiteralExpr{node: node{t.Pos}, Value: t.Text}
@@ -959,6 +996,14 @@ func (p *parser) parsePrimary() Expr {
 		p.fail(t.Pos, "expected expression")
 		return nil
 	default:
+		if t.Kind == Star {
+			p.fail(t.Pos, "typeglob is not supported")
+			return nil
+		}
+		if t.Kind == Lt {
+			p.fail(t.Pos, "file I/O is not supported")
+			return nil
+		}
 		p.fail(t.Pos, "expected expression, got %s", p.describe(t))
 		return nil
 	}
@@ -1042,9 +1087,15 @@ func (p *parser) parseBuiltinCall(pos Pos, name string) Expr {
 	if name == "undef" && (p.cur().Kind == Comma || p.cur().Kind == RParen || p.cur().Kind == RBrace || p.cur().Kind == Semicolon || p.cur().Kind == EOF) {
 		return &CallExpr{node: node{pos}, Name: name}
 	}
-	if (name == "print" || name == "say" || name == "printf") && p.cur().Kind == Ident && (p.cur().Text == "STDOUT" || p.cur().Text == "STDERR") {
-		t := p.next()
-		args = append(args, &HandleExpr{node: node{t.Pos}, Name: t.Text})
+	if name == "print" || name == "say" || name == "printf" {
+		if p.cur().Kind == Ident && (p.cur().Text == "STDOUT" || p.cur().Text == "STDERR") {
+			t := p.next()
+			args = append(args, &HandleExpr{node: node{t.Pos}, Name: t.Text})
+		} else if p.cur().Kind == Ident && p.peek(1).Kind != LParen && p.peek(1).Kind != Comma && p.peek(1).Kind != Semicolon && p.peek(1).Kind != RParen && p.peek(1).Kind != RBrace && p.peek(1).Kind != EOF {
+			// likely filehandle: print FH "..."
+			p.fail(p.cur().Pos, "file I/O is not supported")
+			return nil
+		}
 	}
 
 	if isUnaryBuiltin(name) {
@@ -1296,4 +1347,34 @@ func unescapeOne(raw string, quote byte) (string, int) {
 		}
 	}
 	return raw[:2], 2
+}
+
+func unsupportedBareword(name string) (string, bool) {
+	switch name {
+	case "local":
+		return "local is not supported", true
+	case "state":
+		return "state is not supported", true
+	case "tie", "untie", "tied":
+		return "tie is not supported", true
+	case "goto":
+		return "goto is not supported", true
+	case "caller":
+		return "caller is not supported", true
+	case "pack", "unpack":
+		return "pack is not supported", true
+	case "chdir":
+		return "chdir is not supported", true
+	case "system", "exec", "fork", "wait", "waitpid":
+		return "system is not supported", true
+	case "continue":
+		return "continue block is not supported", true
+	case "format":
+		return "format is not supported", true
+	case "given", "when", "default":
+		return "given/when is not supported", true
+	case "open", "close", "read", "write", "sysread", "syswrite", "opendir", "readdir", "closedir", "stat", "lstat":
+		return "file I/O is not supported", true
+	}
+	return "", false
 }

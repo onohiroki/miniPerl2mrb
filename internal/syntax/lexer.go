@@ -225,6 +225,19 @@ func (l *lexer) scanSigil(start Pos) Token {
 	case '&':
 		return Token{Kind: Amp, Text: "&", Pos: start, End: l.pos()}
 	default:
+		if sigil == '@' {
+			switch l.peek(0) {
+			case '*', '[', '{':
+				l.fail(start, "postfix dereference is not supported")
+				return Token{Kind: EOF, Pos: start, End: l.pos()}
+			case '<', '>', '|', '#', '.', '^', '0':
+				l.fail(start, "format is not supported")
+				return Token{Kind: EOF, Pos: start, End: l.pos()}
+			}
+		}
+		if sigil == '$' && (l.peek(0) == '*' || l.peek(0) == '#') {
+			// $* is postfix deref-like, $# handled elsewhere but be safe
+		}
 		l.fail(start, "invalid %q variable", sigil)
 		return Token{Kind: EOF, Pos: start, End: l.pos()}
 	}
@@ -578,6 +591,13 @@ func (l *lexer) scanOperator(start Pos) Token {
 		{"=>", FatArrow}, {"::", DoubleColon}, {"...", Range}, {"..", Range},
 	}
 	rest := l.src[l.off:]
+	if strings.HasPrefix(string(rest), "~~") {
+		l.fail(start, "smartmatch is not supported")
+		for range "~~" {
+			l.advance()
+		}
+		return Token{Kind: EOF, Pos: start, End: l.pos()}
+	}
 	for _, op := range ops {
 		if strings.HasPrefix(string(rest), op.text) {
 			for range op.text {

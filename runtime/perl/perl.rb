@@ -1300,17 +1300,26 @@ module P
 
   def self.as_cell(value)
     return value if value.is_a?(Cell)
+    if value.is_a?(String) || value.is_a?(Integer) || value.is_a?(Float)
+      raise Die, "symbolic reference is not supported"
+    end
     raise Die, "Not a SCALAR reference"
   end
 
   def self.as_av(value)
     return value if value.is_a?(AV)
     return AV.new(value.map { |v| Cell.new(v) }) if value.is_a?(Array)
+    if value.is_a?(String)
+      raise Die, "symbolic reference is not supported"
+    end
     raise Die, "Not an ARRAY reference (#{value.class}: #{value.inspect})"
   end
 
   def self.as_hv(value)
     return value if value.is_a?(HV)
+    if value.is_a?(String)
+      raise Die, "symbolic reference is not supported"
+    end
     raise Die, "Not a HASH reference (#{value.class})"
   end
 

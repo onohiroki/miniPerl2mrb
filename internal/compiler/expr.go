@@ -1169,6 +1169,10 @@ func (c *Compiler) compileCall(s *scope, e *syntax.CallExpr, ctx exprContext, ds
 			args[i] = s.alloc(1)
 			c.compileExpr(s, arg, contextScalar, args[i])
 		}
+		if msg, ok := unsupportedFunction(name); ok {
+			c.failNode(e, "%s", msg)
+			return
+		}
 		if !isKnownScalarBuiltin(name) {
 			c.failNode(e, "unknown function %s", name)
 			return
@@ -1366,4 +1370,33 @@ func (c *Compiler) compileChomp(s *scope, e *syntax.CallExpr, name string, dst i
 	c.emitModuleCall(s, "av_get", []int{pair, zero}, newValue)
 	c.compileLValueWrite(s, target, newValue)
 	c.emitModuleCall(s, "av_get", []int{pair, one}, dst)
+}
+
+func unsupportedFunction(name string) (string, bool) {
+	if strings.HasPrefix(name, "SUPER::") {
+		return "SUPER is not supported", true
+	}
+	switch name {
+	case "local":
+		return "local is not supported", true
+	case "state":
+		return "state is not supported", true
+	case "tie", "untie", "tied":
+		return "tie is not supported", true
+	case "goto":
+		return "goto is not supported", true
+	case "caller":
+		return "caller is not supported", true
+	case "pack", "unpack":
+		return "pack is not supported", true
+	case "chdir":
+		return "chdir is not supported", true
+	case "system", "exec", "fork", "wait", "waitpid":
+		return "system is not supported", true
+	case "open", "close", "read", "sysread", "syswrite", "opendir", "readdir", "closedir", "stat", "lstat":
+		return "file I/O is not supported", true
+	case "Data::Dumper::Load", "Data::Dumper::LoadVars":
+		return "Data::Dumper parse error", true
+	}
+	return "", false
 }

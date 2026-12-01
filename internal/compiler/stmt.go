@@ -193,8 +193,15 @@ func (c *Compiler) compileUse(s *scope, st *syntax.UseStmt) {
 		return
 	case "Data::Dumper", "JSON", "JSON::PP":
 		return
+	case "overload":
+		c.failNode(st, "overload is not supported")
+		return
+	case "lib":
+		// handled later when module loading is implemented
+		c.failNode(st, "module %s not found", st.Module)
+		return
 	default:
-		c.failNode(st, "module %s is not supported yet", st.Module)
+		c.failNode(st, "module %s not found", st.Module)
 	}
 }
 
