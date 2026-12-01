@@ -80,9 +80,9 @@ func (c *Compiler) compileMy(s *scope, st *syntax.MyStmt) {
 			return
 		}
 		for i, decl := range st.Decls {
-			if decl.Sigil == '@' {
+			if decl.Sigil == '@' || decl.Sigil == '%' {
 				if i != len(st.Decls)-1 {
-					c.failNode(decl, "slurpy array must be the last declaration")
+					c.failNode(decl, "slurpy %s must be the last declaration", decl.String())
 					return
 				}
 				rest := s.alloc(1)
@@ -94,7 +94,11 @@ func (c *Compiler) compileMy(s *scope, st *syntax.MyStmt) {
 					container = s.alloc(1)
 					c.ensureGlobal(s, decl, container)
 				}
-				c.emitModuleCall(s, "av_replace_values", []int{container, rest}, container)
+				if decl.Sigil == '@' {
+					c.emitModuleCall(s, "av_replace_values", []int{container, rest}, container)
+				} else {
+					c.emitModuleCall(s, "hv_replace_pairs", []int{container, rest}, container)
+				}
 				continue
 			}
 			value := s.alloc(1)
@@ -191,17 +195,27 @@ func (c *Compiler) compileUse(s *scope, st *syntax.UseStmt) {
 	switch st.Module {
 	case "strict", "warnings", "utf8", "feature":
 		return
-	case "Data::Dumper", "JSON", "JSON::PP":
-		return
 	case "overload":
 		c.failNode(st, "overload is not supported")
 		return
 	case "lib":
-		// handled later when module loading is implemented
-		c.failNode(st, "module %s not found", st.Module)
+		for _, arg := range st.Args {
+			if lit, ok := plainStringLiteral(arg); ok {
+				c.addLibPath(lit)
+			}
+		}
 		return
-	default:
-		c.failNode(st, "module %s not found", st.Module)
+	case "Data::Dumper":
+		return
+	case "JSON", "JSON::PP":
+		c.ensureJSONModule(s, st.Module)
+		return
+	case "YAML", "Getopt::Long", "File::Basename", "Encode":
+		c.ensureStubModule(s, st.Module)
+		return
+	}
+	if err := c.loadModule(s, st.Module, st); err != nil {
+		c.failNode(st, "%s", err.Error())
 	}
 }
 

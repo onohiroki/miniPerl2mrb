@@ -45,8 +45,9 @@ func Compile(ctx context.Context, src []byte, opts Options) (*bytecode.Irep, err
 		runtime = embeddedRuntime
 	}
 	irep, err := compiler.Compile(ctx, program, opts.FilePath, compiler.Options{
-		DebugInfo: opts.DebugInfo,
-		Runtime:   runtime,
+		DebugInfo:   opts.DebugInfo,
+		Runtime:     runtime,
+		ModulePaths: opts.ModulePaths,
 	})
 	if err != nil {
 		return nil, err

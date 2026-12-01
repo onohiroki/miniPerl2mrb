@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"path/filepath"
 	"strings"
 
 	"github.com/onohiroki/go-mrbc/bytecode"
@@ -338,6 +339,12 @@ func (c *Compiler) compileVarContainer(s *scope, v *syntax.VarExpr, dst int) {
 		c.emitModuleCall(s, "err_cell", nil, dst)
 		return
 	}
+	if isMatchVariable(v) && !v.Deref && v.Base == nil && v.Package == "" {
+		value := s.alloc(1)
+		c.compileMatchVariable(s, v, contextScalar, value)
+		c.emitNewCell(s, dst, value)
+		return
+	}
 	if v.Deref || v.Base != nil {
 		c.compileDerefVar(s, v, dst)
 		return
@@ -618,18 +625,22 @@ func (c *Compiler) assignList(s *scope, targets []syntax.Expr, list int, ctx exp
 		}
 	}
 	for i, target := range targets {
-		if v, ok := target.(*syntax.VarExpr); ok && v.Sigil == '@' {
+		if v, ok := target.(*syntax.VarExpr); ok && (v.Sigil == '@' || v.Sigil == '%') {
 			if i != len(targets)-1 {
-				c.failNode(target, "slurpy array must be the last target")
+				c.failNode(target, "slurpy %s must be the last target", v.String())
 				return
 			}
 			rest := s.alloc(1)
 			index := s.alloc(1)
 			c.compileInteger(s, index, int64(i))
 			c.emitModuleCall(s, "av_tail", []int{list, index}, rest)
-			av := s.alloc(1)
-			c.compileVarContainer(s, v, av)
-			c.emitModuleCall(s, "av_replace_values", []int{av, rest}, av)
+			container := s.alloc(1)
+			c.compileVarContainer(s, v, container)
+			if v.Sigil == '@' {
+				c.emitModuleCall(s, "av_replace_values", []int{container, rest}, container)
+			} else {
+				c.emitModuleCall(s, "hv_replace_pairs", []int{container, rest}, container)
+			}
 			continue
 		}
 		value := s.alloc(1)
@@ -1087,6 +1098,8 @@ func (c *Compiler) compileCall(s *scope, e *syntax.CallExpr, ctx exprContext, ds
 			"die": "die_list", "warn": "warn_list", "exit": "exit_list",
 		}[name]
 		c.emitModuleCall(s, method, []int{list}, dst)
+	case "require":
+		c.compileRequire(s, e, dst)
 	case "push", "unshift", "splice":
 		c.compileArrayMutation(s, e, dst)
 	case "pop", "shift":
@@ -1191,6 +1204,86 @@ func (c *Compiler) compileCall(s *scope, e *syntax.CallExpr, ctx exprContext, ds
 		if msg, ok := unsupportedFunction(name); ok {
 			c.failNode(e, "%s", msg)
 			return
+		}
+		switch name {
+		case "Dumper":
+			list := s.alloc(1)
+			c.compileArgsList(s, e.Args, list)
+			c.emitModuleCall(s, "dumper_dump", []int{list}, dst)
+			return
+		case "Data::Dumper::Load":
+			if len(args) != 1 {
+				c.failNode(e, "Data::Dumper::Load expects one argument")
+				return
+			}
+			if lit, ok := plainStringLiteral(e.Args[0]); ok {
+				if !isSafeDumperLiteral(lit) {
+					c.failNode(e, "Data::Dumper parse error")
+					return
+				}
+			}
+			c.emitModuleCall(s, "dumper_load", args, dst)
+			return
+		case "Data::Dumper::LoadVars":
+			if len(args) != 1 {
+				c.failNode(e, "Data::Dumper::LoadVars expects one argument")
+				return
+			}
+			if lit, ok := plainStringLiteral(e.Args[0]); ok {
+				if !isSafeDumperLiteral(lit) {
+					c.failNode(e, "Data::Dumper parse error")
+					return
+				}
+			}
+			c.emitModuleCall(s, "dumper_load_vars", args, dst)
+			return
+		}
+		switch name {
+		case "JSON::PP::true", "JSON::true":
+			c.emitModuleCall(s, "json_true", nil, dst)
+			return
+		case "JSON::PP::false", "JSON::false":
+			c.emitModuleCall(s, "json_false", nil, dst)
+			return
+		case "JSON::PP::is_bool", "JSON::is_bool":
+			if len(args) != 1 { c.failNode(e, "%s expects one argument", name); return }
+			c.emitModuleCall(s, "json_is_bool", args, dst)
+			return
+		case "JSON::PP::encode_json", "JSON::encode_json", "encode_json":
+			if len(args) != 1 { c.failNode(e, "%s expects one argument", name); return }
+			c.emitModuleCall(s, "json_encode_json", args, dst)
+			return
+		case "JSON::PP::decode_json", "JSON::decode_json", "decode_json":
+			if len(args) != 1 { c.failNode(e, "%s expects one argument", name); return }
+			c.emitModuleCall(s, "json_decode_json", args, dst)
+			return
+		case "YAML::Dump":
+			if len(args) != 1 { c.failNode(e, "YAML::Dump expects one argument"); return }
+			c.emitModuleCall(s, "yaml_dump", args, dst)
+			return
+		case "YAML::Load":
+			if len(args) != 1 { c.failNode(e, "YAML::Load expects one argument"); return }
+			c.emitModuleCall(s, "yaml_load", args, dst)
+			return
+		case "File::Basename::basename":
+			if len(args) < 1 { c.failNode(e, "basename expects one argument"); return }
+			c.emitModuleCall(s, "basename_fn", args, dst)
+			return
+		case "File::Basename::dirname":
+			if len(args) < 1 { c.failNode(e, "dirname expects one argument"); return }
+			c.emitModuleCall(s, "dirname_fn", args, dst)
+			return
+		case "Encode::encode_utf8":
+			if len(args) != 1 { c.failNode(e, "encode_utf8 expects one argument"); return }
+			c.emitModuleCall(s, "encode_utf8_fn", args, dst)
+			return
+		case "Getopt::Long::GetOptions":
+			{
+				list := s.alloc(1)
+				c.compileArgsList(s, e.Args, list)
+				c.emitModuleCall(s, "getopt_long_getoptions", []int{list}, dst)
+				return
+			}
 		}
 		if !isKnownScalarBuiltin(name) {
 			c.failNode(e, "unknown function %s", name)
@@ -1454,7 +1547,203 @@ func unsupportedFunction(name string) (string, bool) {
 	case "open", "close", "read", "sysread", "syswrite", "opendir", "readdir", "closedir", "stat", "lstat":
 		return "file I/O is not supported", true
 	case "Data::Dumper::Load", "Data::Dumper::LoadVars":
-		return "Data::Dumper parse error", true
+		return "", false
 	}
 	return "", false
+}
+
+
+func (c *Compiler) compileRequire(s *scope, e *syntax.CallExpr, dst int) {
+	if len(e.Args) != 1 {
+		c.failNode(e, "require expects one argument")
+		return
+	}
+	if lit, ok := plainStringLiteral(e.Args[0]); ok {
+		name := lit
+		// if looks like module name (no /, no .pm at end maybe), load as module
+		if !strings.Contains(name, "/") && !strings.HasSuffix(name, ".pm") {
+			if err := c.loadModule(s, name, e); err != nil {
+				c.failNode(e, "%s", err.Error())
+				return
+			}
+			c.compileInteger(s, dst, 1)
+			return
+		}
+		// file path require
+		path := name
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(c.baseDir, path)
+		}
+		if err := c.loadFile(s, path, "", e); err != nil {
+			c.failNode(e, "%v", err)
+			return
+		}
+		c.compileInteger(s, dst, 1)
+		return
+	}
+	// dynamic require - not supported for now
+	c.failNode(e, "dynamic require is not supported")
+}
+
+func plainStringLiteral(e syntax.Expr) (string, bool) {
+	switch v := e.(type) {
+	case *syntax.StringExpr:
+		if len(v.Parts) == 1 && v.Parts[0].Expr == nil {
+			return v.Parts[0].Text, true
+		}
+	case *syntax.LiteralExpr:
+		if s, ok := v.Value.(string); ok {
+			return s, true
+		}
+	}
+	return "", false
+}
+
+func isSafeDumperLiteral(s string) bool {
+	i := 0
+	for i < len(s) {
+		c := s[i]
+		if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
+			i++
+			continue
+		}
+		if c == '#' {
+			for i < len(s) && s[i] != '\n' {
+				i++
+			}
+			continue
+		}
+		if c == '$' {
+			i++
+			for i < len(s) && ((s[i] >= 'A' && s[i] <= 'Z') || (s[i] >= 'a' && s[i] <= 'z') || (s[i] >= '0' && s[i] <= '9') || s[i] == '_') {
+				i++
+			}
+			continue
+		}
+		if c == '\'' {
+			i++
+			for i < len(s) {
+				if s[i] == '\'' {
+					i++
+					break
+				}
+				if s[i] == '\\' && i+1 < len(s) {
+					i += 2
+				} else {
+					i++
+				}
+			}
+			continue
+		}
+		if c == '"' {
+			i++
+			for i < len(s) {
+				if s[i] == '"' {
+					i++
+					break
+				}
+				if s[i] == '\\' && i+1 < len(s) {
+					i += 2
+				} else {
+					i++
+				}
+			}
+			continue
+		}
+		if c == '{' || c == '}' || c == '[' || c == ']' || c == '(' || c == ')' || c == ',' || c == ';' || c == '\\' {
+			i++
+			continue
+		}
+		if c == '=' {
+			if i+1 < len(s) && s[i+1] == '>' {
+				i += 2
+			} else {
+				i++
+			}
+			continue
+		}
+		if c == '-' {
+			if i+1 < len(s) && s[i+1] == '>' {
+				i += 2
+				continue
+			}
+			if i+1 < len(s) && s[i+1] >= '0' && s[i+1] <= '9' {
+				i++
+				for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+					i++
+				}
+				if i < len(s) && s[i] == '.' {
+					i++
+					for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+						i++
+					}
+				}
+				continue
+			}
+			return false
+		}
+		if c >= '0' && c <= '9' {
+			for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+				i++
+			}
+			if i < len(s) && s[i] == '.' {
+				i++
+				for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+					i++
+				}
+			}
+			if i < len(s) && (s[i] == 'e' || s[i] == 'E') {
+				i++
+				if i < len(s) && (s[i] == '+' || s[i] == '-') {
+					i++
+				}
+				for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+					i++
+				}
+			}
+			continue
+		}
+		if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_' {
+			start := i
+			for i < len(s) && ((s[i] >= 'A' && s[i] <= 'Z') || (s[i] >= 'a' && s[i] <= 'z') || (s[i] >= '0' && s[i] <= '9') || s[i] == '_') {
+				i++
+			}
+			word := s[start:i]
+			if word == "undef" || word == "bless" {
+				continue
+			}
+			if word == "qr" && i < len(s) && (s[i] == '/' || s[i] == '(' || s[i] == '{' || s[i] == '[' || s[i] == '<') {
+				delim := s[i]
+				i++
+				close := delim
+				switch delim {
+				case '(':
+					close = ')'
+				case '{':
+					close = '}'
+				case '[':
+					close = ']'
+				case '<':
+					close = '>'
+				}
+				for i < len(s) && s[i] != close {
+					if s[i] == '\\' && i+1 < len(s) {
+						i += 2
+					} else {
+						i++
+					}
+				}
+				if i < len(s) {
+					i++
+				}
+				for i < len(s) && ((s[i] >= 'a' && s[i] <= 'z')) {
+					i++
+				}
+				continue
+			}
+			return false
+		}
+		return false
+	}
+	return true
 }

@@ -5,14 +5,18 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/onohiroki/go-mrbc/bytecode"
 	"github.com/onohiroki/miniperl2mrb/internal/syntax"
 )
 
 type Options struct {
-	DebugInfo bool
-	Runtime   []byte
+	DebugInfo   bool
+	Runtime     []byte
+	ModulePaths []string
 }
 
 type Error struct {
@@ -30,13 +34,17 @@ func (e *Error) Error() string {
 }
 
 type Compiler struct {
-	file        string
-	opts        Options
-	err         error
-	subs        map[string]*syntax.SubStmt
-	subOrder    []string
-	fileGlobals map[string]string
-	nextRangeID int64
+	file         string
+	baseDir      string
+	opts         Options
+	err          error
+	subs         map[string]*syntax.SubStmt
+	subOrder     []string
+	compiledSubs map[string]bool
+	fileGlobals  map[string]string
+	nextRangeID  int64
+	libPaths     []string
+	loaded       map[string]bool
 }
 
 func Compile(ctx context.Context, program *syntax.Program, file string, opts Options) (*bytecode.Irep, error) {
@@ -46,11 +54,33 @@ func Compile(ctx context.Context, program *syntax.Program, file string, opts Opt
 	if program == nil {
 		return nil, fmt.Errorf("compiler: nil program")
 	}
+	baseDir := "."
+	if file != "" {
+		if abs, err := filepath.Abs(file); err == nil {
+			baseDir = filepath.Dir(abs)
+		} else {
+			baseDir = filepath.Dir(file)
+		}
+	}
 	c := &Compiler{
-		file:        file,
-		opts:        opts,
-		subs:        make(map[string]*syntax.SubStmt),
-		fileGlobals: make(map[string]string),
+		file:         file,
+		baseDir:      baseDir,
+		opts:         opts,
+		subs:         make(map[string]*syntax.SubStmt),
+		compiledSubs: make(map[string]bool),
+		fileGlobals:  make(map[string]string),
+		loaded:       make(map[string]bool),
+	}
+	for _, p := range opts.ModulePaths {
+		if p == "" {
+			continue
+		}
+		if filepath.IsAbs(p) {
+			c.libPaths = append(c.libPaths, p)
+		} else {
+			c.libPaths = append(c.libPaths, filepath.Clean(filepath.Join(baseDir, p)))
+			c.libPaths = append(c.libPaths, filepath.Clean(p))
+		}
 	}
 	c.collectProgram(program.Body, "main", true)
 	top := newScope(c)
@@ -68,7 +98,11 @@ func Compile(ctx context.Context, program *syntax.Program, file string, opts Opt
 
 	c.initSpecials(top)
 	for _, name := range c.subOrder {
+		if c.compiledSubs[name] {
+			continue
+		}
 		c.compileSubDefinition(top, c.subs[name])
+		c.compiledSubs[name] = true
 		if c.err != nil {
 			return nil, c.err
 		}
@@ -115,6 +149,127 @@ func (c *Compiler) initSpecials(s *scope) {
 	}
 	s.emit(bytecode.OpGETCONST, uint32(argvSlot), s.sym("ARGV"))
 	c.emitModuleCall(s, "new_av", []int{argvSlot}, argvSlot)
+	tmp := s.alloc(1)
+	c.emitModuleCall(s, "set_argv", []int{argvSlot}, tmp)
+}
+
+func (c *Compiler) addLibPath(p string) {
+	if p == "" {
+		return
+	}
+	if filepath.IsAbs(p) {
+		c.libPaths = append(c.libPaths, filepath.Clean(p))
+		return
+	}
+	c.libPaths = append(c.libPaths, filepath.Clean(filepath.Join(c.baseDir, p)))
+	c.libPaths = append(c.libPaths, filepath.Clean(p))
+}
+
+func (c *Compiler) moduleFile(name string) string {
+	return strings.ReplaceAll(name, "::", "/") + ".pm"
+}
+
+func (c *Compiler) resolveModule(name string) (string, error) {
+	rel := c.moduleFile(name)
+	for _, base := range c.libPaths {
+		path := filepath.Join(base, rel)
+		if st, err := os.Stat(path); err == nil && !st.IsDir() {
+			return path, nil
+		}
+	}
+	// also try cwd/baseDir
+	path := filepath.Join(c.baseDir, rel)
+	if st, err := os.Stat(path); err == nil && !st.IsDir() {
+		return path, nil
+	}
+	return "", fmt.Errorf("module %s not found", name)
+}
+
+func (c *Compiler) loadModule(s *scope, name string, node syntax.Node) error {
+	if c.loaded[name] {
+		return nil
+	}
+	path, err := c.resolveModule(name)
+	if err != nil {
+		return err
+	}
+	return c.loadFile(s, path, name, node)
+}
+
+func (c *Compiler) loadFile(s *scope, path string, moduleName string, node syntax.Node) error {
+	key := path
+	if abs, err := filepath.Abs(path); err == nil {
+		key = abs
+	}
+	if c.loaded[key] || (moduleName != "" && c.loaded[moduleName]) {
+		return nil
+	}
+	src, err := os.ReadFile(path)
+	if err != nil {
+		if moduleName != "" {
+			return fmt.Errorf("module %s not found", moduleName)
+		}
+		return err
+	}
+	program, err := syntax.Parse(src, path)
+	if err != nil {
+		return err
+	}
+	if moduleName != "" {
+		c.loaded[moduleName] = true
+	}
+	c.loaded[key] = true
+	prevOrder := len(c.subOrder)
+	savedPkg := s.packageName
+	c.collectProgram(program.Body, "main", false)
+	for _, name := range c.subOrder[prevOrder:] {
+		if c.compiledSubs[name] {
+			continue
+		}
+		c.compileSubDefinition(s, c.subs[name])
+		c.compiledSubs[name] = true
+		if c.err != nil {
+			s.packageName = savedPkg
+			return c.err
+		}
+	}
+	// also compile any subs collected earlier but not compiled (unlikely)
+	for _, name := range c.subOrder {
+		if c.compiledSubs[name] {
+			continue
+		}
+		c.compileSubDefinition(s, c.subs[name])
+		c.compiledSubs[name] = true
+		if c.err != nil {
+			s.packageName = savedPkg
+			return c.err
+		}
+	}
+	for _, st := range program.Body {
+		c.compileStmt(s, st)
+		if c.err != nil {
+			s.packageName = savedPkg
+			return c.err
+		}
+	}
+	s.packageName = savedPkg
+	return nil
+}
+
+func (c *Compiler) ensureJSONModule(s *scope, name string) {
+	if c.loaded[name] {
+		return
+	}
+	c.loaded[name] = true
+	// JSON::PP/JSON runtime is provided by perllib
+}
+
+func (c *Compiler) ensureStubModule(s *scope, name string) {
+	if c.loaded[name] {
+		return
+	}
+	c.loaded[name] = true
+	// stub modules implemented in runtime
 }
 
 func (c *Compiler) errorAt(pos syntax.Pos, format string, args ...any) error {

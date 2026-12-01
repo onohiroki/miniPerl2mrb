@@ -1609,4 +1609,1145 @@ module P
   def self.wantarray
     nil
   end
+
+  # --- Data::Dumper support ---
+
+  def self.dumper_purity?
+    gv = nil
+    begin
+      gv = $perl_g___Data__Dumper_Purity
+    rescue Exception
+      gv = nil
+    end
+    truthy(gv)
+  end
+
+  def self.dumper_dump(args)
+    list = as_av(args)
+    purity = dumper_purity?
+    seen = {}
+    names = {}
+    fixups = []
+    values = []
+    list.cells.each_with_index do |cell, i|
+      name = "VAR#{i + 1}"
+      seen.clear
+      fixups.clear
+      val_str = dumper_value(cell.get, 0, seen, "$#{name}", fixups, purity)
+      out_item = "$#{name} = #{val_str};\n"
+      fixups.each { |f| out_item << "#{f};\n" }
+      values << out_item
+    end
+    values.join
+  end
+
+  def self.dumper_value(v, depth, seen, path, fixups, purity)
+    if v.is_a?(Cell)
+      # scalar ref represented as Cell? or unwrap
+      return "\\" + dumper_value(v.get, depth, seen, path, fixups, purity)
+    end
+    if v.nil?
+      return "undef"
+    end
+    if v == true
+      return "'1'"
+    end
+    if v == false
+      return "''"
+    end
+    if v.is_a?(Integer) || v.is_a?(Float)
+      return v.to_s
+    end
+    if v.is_a?(String)
+      return dumper_quote(v)
+    end
+    if defined?(Regexp) && v.is_a?(Regexp)
+      return "qr/" + v.source + "/"
+    end
+    if v.is_a?(AV) || v.is_a?(HV)
+      oid = v.object_id
+      if seen.key?(oid)
+        if purity
+          fixups << "#{path} = #{seen[oid]}"
+          return "undef"
+        else
+          return dumper_quote("REUSED_ADDRESS")
+        end
+      end
+      seen[oid] = path
+    end
+    if v.is_a?(AV)
+      indent = "  " * depth
+      inner = "  " * (depth + 1)
+      items = []
+      v.cells.each_with_index do |c, i|
+        child_path = "#{path}->[#{i}]"
+        items << inner + dumper_value(c.get, depth + 1, seen, child_path, fixups, purity) + ",\n"
+      end
+      body = "[\n" + items.join + indent + "]"
+      if v.class_name && v.class_name != ""
+        return "bless( #{body}, #{dumper_quote(v.class_name)} )"
+      end
+      return body
+    end
+    if v.is_a?(HV)
+      indent = "  " * depth
+      inner = "  " * (depth + 1)
+      items = []
+      v.keys.each do |k|
+        child_path = "#{path}->{'#{k}'}"
+        items << inner + dumper_quote(k) + " => " + dumper_value(v.get(k), depth + 1, seen, child_path, fixups, purity) + ",\n"
+      end
+      body = "{\n" + items.join + indent + "}"
+      if v.class_name && v.class_name != ""
+        return "bless( #{body}, #{dumper_quote(v.class_name)} )"
+      end
+      return body
+    end
+    dumper_quote(str(v))
+  end
+
+  def self.dumper_quote(s)
+    s = s.to_s
+    out = "'"
+    s.each_char do |ch|
+      if ch == "'" || ch == "\\"
+        out << "\\" << ch
+      elsif ch == "\n"
+        out << "\\n"
+      elsif ch == "\t"
+        out << "\\t"
+      elsif ch == "\r"
+        out << "\\r"
+      else
+        out << ch
+      end
+    end
+    out << "'"
+    out
+  end
+
+  def self.dumper_load(str)
+    vars = dumper_load_vars(str)
+    return nil if vars.nil?
+    vars.get("VAR1")
+  rescue Exception => e
+    raise P::Die, "Data::Dumper parse error: #{e.class}: #{e.message}"
+  end
+
+  def self.dumper_load_vars(str)
+    src = str.to_s
+    p = DumperParser.new(src)
+    p.parse
+  rescue ArgumentError => e
+    raise P::Die, "Data::Dumper parse error: #{e.message}"
+  end
+
+  class DumperParser
+    def initialize(src)
+      @src = src
+      @i = 0
+      @vars = P.new_hv
+      @fixups = []
+    end
+
+    def parse
+      skip_ws
+      while @i < @src.length
+        skip_ws
+        break if @i >= @src.length
+        if @src[@i] == '$'
+          parse_assignment
+        else
+          raise P::Die, "Data::Dumper parse error at #{@i}"
+        end
+        skip_ws
+      end
+      skip_ws
+      if @i < @src.length
+        raise P::Die, "Data::Dumper parse error at #{@i}"
+      end
+      apply_fixups
+      @vars
+    rescue ArgumentError => e
+      raise P::Die, "Data::Dumper parse error at #{@i}: #{e.message}"
+    rescue NoMethodError => e
+      raise P::Die, "Data::Dumper parse error at #{@i}: #{e.message}"
+    end
+
+    def parse_assignment
+      @i += 1 # $
+      name = parse_ident
+      skip_ws
+      if @src[@i, 2] == "->"
+        # $VAR1->{...} = ... or $VAR1->[...]=...
+        @i += 2
+        path = parse_path
+        skip_ws
+        expect('=')
+        skip_ws
+        val = parse_value
+        skip_ws
+        @i += 1 if @src[@i] == ';'
+        @fixups << [name, path, val]
+      else
+        expect('=')
+        skip_ws
+        val = parse_value
+        skip_ws
+        @i += 1 if @src[@i] == ';'
+        @vars.set(name, val)
+      end
+    end
+
+    def parse_ident
+      start = @i
+      while @i < @src.length && @src[@i] =~ /[A-Za-z0-9_]/
+        @i += 1
+      end
+      @src[start...@i]
+    end
+
+    def parse_path
+      segs = []
+      while @i < @src.length
+        skip_ws
+        if @src[@i] == '{'
+          @i += 1
+          skip_ws
+          key = parse_value
+          skip_ws
+          expect('}')
+          segs << [:hash, P.str(key)]
+        elsif @src[@i] == '['
+          @i += 1
+          skip_ws
+          idx = parse_value
+          skip_ws
+          expect(']')
+          segs << [:array, P.int(idx)]
+        else
+          break
+        end
+      end
+      segs
+    end
+
+    def resolve_path(root, path)
+      target = root
+      path.each do |seg|
+        type, key = seg
+        if type == :hash
+          target = P.as_hv(target).get(key)
+        else
+          target = P.as_av(target).get(key)
+        end
+      end
+      target
+    end
+
+    def apply_fixups
+      @fixups.each do |name, path, val|
+        root = @vars.get(name)
+        next if root.nil?
+        target = root
+        path.each_with_index do |seg, i|
+          last = (i == path.length - 1)
+          type, key = seg
+          if last
+            if type == :hash
+              P.as_hv(target).set(key, val)
+            else
+              P.as_av(target).set(key, val)
+            end
+          else
+            if type == :hash
+              target = P.as_hv(target).get(key)
+            else
+              target = P.as_av(target).get(key)
+            end
+          end
+        end
+      end
+    end
+
+    def skip_ws
+      while @i < @src.length
+        c = @src[@i]
+        if c == ' ' || c == "\t" || c == "\n" || c == "\r"
+          @i += 1
+        elsif c == '#'
+          while @i < @src.length && @src[@i] != "\n"
+            @i += 1
+          end
+        else
+          break
+        end
+      end
+    end
+
+    def expect(ch)
+      if @i < @src.length && @src[@i] == ch
+        @i += 1
+      else
+        got = @i < @src.length ? @src[@i] : "EOF"
+        raise P::Die, "Data::Dumper parse error at #{@i}: expected #{ch}, got #{got}"
+      end
+    end
+
+    def parse_value
+      skip_ws
+      return nil if @i >= @src.length
+      c = @src[@i]
+      if c == '{'
+        return parse_hash
+      elsif c == '['
+        return parse_array
+      elsif c == "'"
+        return parse_sq_string
+      elsif c == '"'
+        return parse_dq_string
+      elsif c == '\\'
+        @i += 1
+        val = parse_value
+        return P.new_cell(val)
+      elsif @src[@i, 5] == "undef" && !ident_char?(@src[@i + 5])
+        @i += 5
+        return nil
+      elsif @src[@i, 5] == "bless" && !ident_char?(@src[@i + 5])
+        return parse_bless
+      elsif @src[@i, 2] == "qr" && (@src[@i + 2] == '/' || @src[@i + 2] == '(')
+        return parse_qr
+      elsif c == '-' || (c >= '0' && c <= '9')
+        return parse_number
+      elsif c == '$'
+        # variable reference like $VAR1 or $VAR1->{...}
+        @i += 1
+        name = parse_ident
+        val = @vars.get(name)
+        skip_ws
+        if @src[@i, 2] == "->"
+          @i += 2
+          path = parse_path
+          val = resolve_path(val, path)
+        end
+        return val
+      else
+        raise P::Die, "Data::Dumper parse error at #{@i}"
+      end
+    end
+
+    def ident_char?(c)
+      return false if c.nil?
+      c =~ /[A-Za-z0-9_]/
+    end
+
+    def parse_hash
+      expect('{')
+      pairs = []
+      while true
+        skip_ws
+        if @src[@i] == '}'
+          @i += 1
+          break
+        end
+        key = parse_value
+        skip_ws
+        if @src[@i, 2] == "=>"
+          @i += 2
+        elsif @src[@i] == ','
+          @i += 1
+        else
+          raise P::Die, "Data::Dumper parse error at #{@i}"
+        end
+        skip_ws
+        val = parse_value
+        pairs << [P.str(key), val]
+        skip_ws
+        @i += 1 if @src[@i] == ','
+      end
+      P.new_hv(pairs)
+    end
+
+    def parse_array
+      expect('[')
+      items = []
+      while true
+        skip_ws
+        if @src[@i] == ']'
+          @i += 1
+          break
+        end
+        val = parse_value
+        items << P.new_cell(val)
+        skip_ws
+        @i += 1 if @src[@i] == ','
+      end
+      P.new_av(items)
+    end
+
+    def parse_sq_string
+      expect("'")
+      out = ""
+      while @i < @src.length
+        c = @src[@i]
+        if c == "'"
+          @i += 1
+          return out
+        elsif c == "\\"
+          @i += 1
+          if @i < @src.length
+            n = @src[@i]
+            if n == "'" || n == "\\"
+              out << n
+            else
+              out << "\\" << n
+            end
+            @i += 1
+          end
+        else
+          out << c
+          @i += 1
+        end
+      end
+      raise P::Die, "Data::Dumper parse error at #{@i}"
+    end
+
+    def parse_dq_string
+      expect('"')
+      out = ""
+      while @i < @src.length
+        c = @src[@i]
+        if c == '"'
+          @i += 1
+          return out
+        elsif c == "\\"
+          @i += 1
+          if @i < @src.length
+            n = @src[@i]
+            case n
+            when 'n' then out << "\n"
+            when 't' then out << "\t"
+            when 'r' then out << "\r"
+            when '\\' then out << "\\"
+            when '"' then out << '"'
+            when '$' then out << '$'
+            when '@' then out << '@'
+            else out << n
+            end
+            @i += 1
+          end
+        else
+          out << c
+          @i += 1
+        end
+      end
+      raise P::Die, "Data::Dumper parse error at #{@i}"
+    end
+
+    def parse_number
+      start = @i
+      @i += 1 if @src[@i] == '-'
+      while @i < @src.length && @src[@i] >= '0' && @src[@i] <= '9'
+        @i += 1
+      end
+      if @i < @src.length && @src[@i] == '.'
+        @i += 1
+        while @i < @src.length && @src[@i] >= '0' && @src[@i] <= '9'
+          @i += 1
+        end
+        return @src[start...@i].to_f
+      end
+      if @i < @src.length && (@src[@i] == 'e' || @src[@i] == 'E')
+        @i += 1
+        @i += 1 if @i < @src.length && (@src[@i] == '+' || @src[@i] == '-')
+        while @i < @src.length && @src[@i] >= '0' && @src[@i] <= '9'
+          @i += 1
+        end
+        return @src[start...@i].to_f
+      end
+      @src[start...@i].to_i
+    end
+
+    def parse_bless
+      # bless( VALUE, 'Class' )
+      @i += 5 # bless
+      skip_ws
+      expect('(')
+      skip_ws
+      val = parse_value
+      skip_ws
+      expect(',')
+      skip_ws
+      klass = parse_value
+      skip_ws
+      expect(')')
+      klass = P.str(klass)
+      if val.is_a?(P::HV) || val.is_a?(P::AV)
+        val.class_name = klass
+      end
+      val
+    end
+
+    def parse_qr
+      @i += 2 # qr
+      delim = @src[@i]
+      @i += 1
+      close = delim == '(' ? ')' : delim
+      body = ""
+      while @i < @src.length && @src[@i] != close
+        if @src[@i] == "\\"
+          body << @src[@i]
+          @i += 1
+          if @i < @src.length
+            body << @src[@i]
+            @i += 1
+          end
+        else
+          body << @src[@i]
+          @i += 1
+        end
+      end
+      @i += 1 if @i < @src.length
+      # flags
+      while @i < @src.length && @src[@i] =~ /[a-z]/
+        @i += 1
+      end
+      Regexp.new(body)
+    end
+  end
 end
+
+
+# --- JSON::PP / JSON support ---
+
+module P
+  def self.set_argv(av)
+    @perl_argv = as_av(av)
+    av
+  end
+
+  def self.argv
+    @perl_argv ||= AV.new
+  end
+
+  def self.yaml_dump(value)
+    dumper_dump(P.new_av([P.new_cell(value)]))
+  end
+
+  def self.yaml_load(text)
+    dumper_load(text)
+  end
+
+  def self.basename_fn(path, *rest)
+    s = str(path)
+    suffix = rest.length > 0 ? str(rest[0]) : nil
+    base = s.split("/").last || ""
+    base = s.split("\\").last || base if !s.include?("/") && s.include?("\\")
+    if suffix && suffix != "" && base.end_with?(suffix)
+      base = base[0, base.length - suffix.length]
+    end
+    base
+  end
+
+  def self.dirname_fn(path)
+    s = str(path)
+    return "." if s == ""
+    # remove trailing slashes
+    s = s.sub(%r{/+$}, "") if s != "/"
+    idx = s.rindex("/")
+    return "/" if idx == 0
+    return "." if idx.nil?
+    s[0, idx]
+  end
+
+  def self.encode_utf8_fn(s)
+    str(s)
+  end
+
+  def self.getopt_long_getoptions(args)
+    av = as_av(args)
+    specs = {}
+    refs = {}
+    i = 0
+    while i < av.size
+      spec = str(av.get(i))
+      i += 1
+      ref = av.get(i)
+      i += 1
+      names = spec.split(/[|=!:s+@%]/)
+      # clean up spec for type
+      is_bool = !spec.include?("=") && !spec.include?(":")
+      names.each do |n|
+        next if n.nil? || n == ""
+        specs[n] = { ref: ref, bool: is_bool, spec: spec }
+      end
+    end
+    argv = P.argv
+    out = AV.new
+    j = 0
+    while j < argv.size
+      arg = str(argv.get(j))
+      if arg == "--"
+        j += 1
+        while j < argv.size
+          out.push(argv.get(j))
+          j += 1
+        end
+        break
+      end
+      if arg.start_with?("--")
+        name = arg[2..-1]
+        val = nil
+        if name.include?("=")
+          parts = name.split("=", 2)
+          name = parts[0]
+          val = parts[1]
+        end
+        sp = specs[name]
+        if sp
+          if sp[:bool]
+            set_scalar_ref(sp[:ref], 1)
+          else
+            if val.nil?
+              j += 1
+              val = str(argv.get(j))
+            end
+            set_scalar_ref(sp[:ref], val)
+          end
+        end
+      elsif arg.start_with?("-") && arg.length > 1
+        name = arg[1..-1]
+        sp = specs[name]
+        if sp
+          if sp[:bool]
+            set_scalar_ref(sp[:ref], 1)
+          else
+            j += 1
+            set_scalar_ref(sp[:ref], str(argv.get(j)))
+          end
+        end
+      else
+        out.push(arg)
+      end
+      j += 1
+    end
+    # replace @ARGV
+    argv.clear
+    out.cells.each { |c| argv.push_cell(Cell.new(c.get)) }
+    1
+  end
+
+  def self.set_scalar_ref(ref, value)
+    return if ref.nil?
+    if ref.is_a?(Cell)
+      ref.set(value)
+    elsif ref.is_a?(HV) || ref.is_a?(AV)
+      # shouldn't happen for scalar refs
+    end
+  end
+
+  def self.json_true
+    av = AV.new([1])
+    av.class_name = "JSON::PP::Boolean"
+    av
+  end
+
+  def self.json_false
+    av = AV.new
+    av.class_name = "JSON::PP::Boolean"
+    av
+  end
+
+  def self.json_is_bool(v)
+    v = v.get if v.is_a?(Cell)
+    v.is_a?(AV) && v.class_name == "JSON::PP::Boolean"
+  end
+
+  def self.json_encode(data, obj)
+    canonical = obj ? truthy(obj.get("_canonical")) : false
+    pretty = obj ? truthy(obj.get("_pretty")) : false
+    allow_blessed = obj ? truthy(obj.get("_allow_blessed")) : false
+    convert_blessed = obj ? truthy(obj.get("_convert_blessed")) : false
+    allow_nonref = obj ? truthy(obj.get("_allow_nonref")) : false
+    ctx = { canonical: canonical, pretty: pretty, allow_blessed: allow_blessed, convert_blessed: convert_blessed, allow_nonref: allow_nonref }
+    json_encode_value(data, ctx, 0)
+  end
+
+  def self.json_encode_value(v, ctx, depth)
+    v = v.get if v.is_a?(Cell)
+    if v.nil?
+      return "null"
+    end
+    if json_is_bool(v)
+      return v.empty? ? "false" : "true"
+    end
+    if v == true
+      return "true"
+    end
+    if v == false
+      return "false"
+    end
+    if v.is_a?(Integer)
+      return v.to_s
+    end
+    if v.is_a?(Float)
+      if v == v.to_i && v.abs < 1e15
+        # keep as float-ish? Perl JSON preserves; but 1.5 should be 1.5
+      end
+      s = v.to_s
+      return s
+    end
+    if v.is_a?(String)
+      return json_encode_string(v)
+    end
+    if v.is_a?(AV)
+      if v.class_name && v.class_name != "" && v.class_name != "JSON::PP::Boolean"
+        if ctx[:convert_blessed]
+          v = json_convert_blessed(v)
+          return json_encode_value(v, ctx, depth)
+        elsif !ctx[:allow_blessed]
+          raise P::Die, "encountered object, but neither allow_blessed nor convert_blessed settings are enabled"
+        else
+          return "null"
+        end
+      end
+      items = v.cells.map { |c| json_encode_value(c.get, ctx, depth + 1) }
+      if ctx[:pretty]
+        indent = "   " * depth
+        inner = "   " * (depth + 1)
+        return "[]" if items.empty?
+        return "[\n" + items.map { |it| inner + it }.join(",\n") + "\n" + indent + "]"
+      end
+      return "[" + items.join(",") + "]"
+    end
+    if v.is_a?(HV)
+      if v.class_name && v.class_name != ""
+        if ctx[:convert_blessed]
+          v = json_convert_blessed(v)
+          return json_encode_value(v, ctx, depth)
+        elsif !ctx[:allow_blessed]
+          raise P::Die, "encountered object, but neither allow_blessed nor convert_blessed settings are enabled"
+        else
+          return "null"
+        end
+      end
+      keys = v.keys
+      keys = keys.sort if ctx[:canonical]
+      if ctx[:pretty]
+        indent = "   " * depth
+        inner = "   " * (depth + 1)
+        return "{}" if keys.empty?
+        pairs = keys.map { |k| inner + json_encode_string(k) + " : " + json_encode_value(v.get(k), ctx, depth + 1) }
+        return "{\n" + pairs.join(",\n") + "\n" + indent + "}"
+      end
+      pairs = keys.map { |k| json_encode_string(k) + ":" + json_encode_value(v.get(k), ctx, depth + 1) }
+      return "{" + pairs.join(",") + "}"
+    end
+    if v.is_a?(Sub) || v.is_a?(Proc)
+      raise P::Die, "encountered code, but JSON can only represent references to arrays or hashes"
+    end
+    # numbers/other scalars
+    if v.is_a?(Numeric)
+      return v.to_s
+    end
+    json_encode_string(str(v))
+  end
+
+  def self.json_convert_blessed(v)
+    # try TO_JSON method
+    klass = (v.is_a?(AV) || v.is_a?(HV)) ? v.class_name : nil
+    if klass && klass != ""
+      begin
+        av = P.dispatch(v, "TO_JSON", P.new_av([]), 0)
+        if av.is_a?(P::AV)
+          return av.get(av.size - 1)
+        end
+        return av
+      rescue Exception
+        # fall through
+      end
+    end
+    v
+  end
+
+  def self.json_encode_string(s)
+    s = s.to_s
+    out = "\""
+    s.each_char do |ch|
+      o = ch.ord
+      if ch == "\"" || ch == "\\"
+        out << "\\" << ch
+      elsif ch == "\b"
+        out << "\\b"
+      elsif ch == "\f"
+        out << "\\f"
+      elsif ch == "\n"
+        out << "\\n"
+      elsif ch == "\r"
+        out << "\\r"
+      elsif ch == "\t"
+        out << "\\t"
+      elsif o < 0x20
+        out << sprintf("\\u%04x", o)
+      else
+        out << ch
+      end
+    end
+    out << "\""
+    out
+  end
+
+  def self.json_decode(text)
+    p = JSONPPParser.new(text.to_s)
+    val = p.parse
+    p.skip_ws
+    if p.i < p.src.length
+      raise P::Die, "JSON parse error"
+    end
+    val
+  end
+
+  def self.json_encode_json(data)
+    json_encode(data, nil)
+  end
+
+  def self.json_decode_json(text)
+    json_decode(str(text))
+  end
+
+  class JSONPPParser
+    attr_reader :src, :i
+    def initialize(src)
+      @src = src
+      @i = 0
+    end
+
+    def skip_ws
+      while @i < @src.length
+        c = @src[@i]
+        if c == " " || c == "\t" || c == "\n" || c == "\r"
+          @i += 1
+        else
+          break
+        end
+      end
+    end
+
+    def parse
+      skip_ws
+      raise P::Die, "JSON parse error" if @i >= @src.length
+      c = @src[@i]
+      if c == '{'
+        return parse_object
+      elsif c == '['
+        return parse_array
+      elsif c == '"'
+        return parse_string
+      elsif c == 't' && @src[@i, 4] == "true"
+        @i += 4
+        return P.json_true
+      elsif c == 'f' && @src[@i, 5] == "false"
+        @i += 5
+        return P.json_false
+      elsif c == 'n' && @src[@i, 4] == "null"
+        @i += 4
+        return nil
+      elsif c == '-' || (c >= '0' && c <= '9')
+        return parse_number
+      else
+        raise P::Die, "JSON parse error"
+      end
+    end
+
+    def parse_object
+      @i += 1 # {
+      skip_ws
+      pairs = []
+      if @src[@i] == '}'
+        @i += 1
+        return P.new_hv(pairs)
+      end
+      while true
+        skip_ws
+        raise P::Die, "JSON parse error" unless @src[@i] == '"'
+        key = parse_string
+        skip_ws
+        raise P::Die, "JSON parse error" unless @src[@i] == ':'
+        @i += 1
+        val = parse
+        pairs << [key, val]
+        skip_ws
+        if @src[@i] == '}'
+          @i += 1
+          break
+        elsif @src[@i] == ','
+          @i += 1
+        else
+          raise P::Die, "JSON parse error"
+        end
+      end
+      P.new_hv(pairs)
+    end
+
+    def parse_array
+      @i += 1 # [
+      skip_ws
+      items = []
+      if @src[@i] == ']'
+        @i += 1
+        return P.new_av(items)
+      end
+      while true
+        val = parse
+        items << P.new_cell(val)
+        skip_ws
+        if @src[@i] == ']'
+          @i += 1
+          break
+        elsif @src[@i] == ','
+          @i += 1
+        else
+          raise P::Die, "JSON parse error"
+        end
+      end
+      P.new_av(items)
+    end
+
+    def parse_string
+      raise P::Die, "JSON parse error" unless @src[@i] == '"'
+      @i += 1
+      out = ""
+      while @i < @src.length
+        c = @src[@i]
+        if c == '"'
+          @i += 1
+          return out
+        elsif c == '\\'
+          @i += 1
+          raise P::Die, "JSON parse error" if @i >= @src.length
+          e = @src[@i]
+          case e
+          when '"', '\\', '/'
+            out << e
+          when 'b'
+            out << "\b"
+          when 'f'
+            out << "\f"
+          when 'n'
+            out << "\n"
+          when 'r'
+            out << "\r"
+          when 't'
+            out << "\t"
+          when 'u'
+            hex = @src[@i+1, 4]
+            raise P::Die, "JSON parse error" if hex.nil? || hex.length < 4
+            code = hex.to_i(16)
+            @i += 4
+            out << [code].pack("U")
+          else
+            raise P::Die, "JSON parse error"
+          end
+          @i += 1
+        else
+          if c.ord < 0x20
+            raise P::Die, "JSON parse error"
+          end
+          out << c
+          @i += 1
+        end
+      end
+      raise P::Die, "JSON parse error"
+    end
+
+    def parse_number
+      start = @i
+      @i += 1 if @src[@i] == '-'
+      if @src[@i] == '0'
+        @i += 1
+      elsif @src[@i] >= '1' && @src[@i] <= '9'
+        while @i < @src.length && @src[@i] >= '0' && @src[@i] <= '9'
+          @i += 1
+        end
+      else
+        raise P::Die, "JSON parse error"
+      end
+      is_float = false
+      if @i < @src.length && @src[@i] == '.'
+        is_float = true
+        @i += 1
+        raise P::Die, "JSON parse error" unless @i < @src.length && @src[@i] >= '0' && @src[@i] <= '9'
+        while @i < @src.length && @src[@i] >= '0' && @src[@i] <= '9'
+          @i += 1
+        end
+      end
+      if @i < @src.length && (@src[@i] == 'e' || @src[@i] == 'E')
+        is_float = true
+        @i += 1
+        @i += 1 if @i < @src.length && (@src[@i] == '+' || @src[@i] == '-')
+        raise P::Die, "JSON parse error" unless @i < @src.length && @src[@i] >= '0' && @src[@i] <= '9'
+        while @i < @src.length && @src[@i] >= '0' && @src[@i] <= '9'
+          @i += 1
+        end
+      end
+      num = @src[start...@i]
+      is_float ? num.to_f : num.to_i
+    end
+  end
+end
+
+class Object
+  def __perl_JSON__PP__new(args_av, want)
+    obj = P.new_hv
+    obj.class_name = "JSON::PP"
+    obj.set("_canonical", 0)
+    obj.set("_pretty", 0)
+    obj.set("_utf8", 0)
+    obj.set("_allow_blessed", 0)
+    obj.set("_convert_blessed", 0)
+    obj.set("_allow_nonref", 0)
+    P.new_av([P.new_cell(obj)])
+  end
+
+  def __perl_JSON__PP__canonical(args_av, want)
+    a = P.as_av(args_av)
+    obj = P.as_hv(a.get(0))
+    obj.set("_canonical", 1)
+    P.new_av([P.new_cell(obj)])
+  end
+
+  def __perl_JSON__PP__pretty(args_av, want)
+    a = P.as_av(args_av)
+    obj = P.as_hv(a.get(0))
+    obj.set("_pretty", 1)
+    P.new_av([P.new_cell(obj)])
+  end
+
+  def __perl_JSON__PP__utf8(args_av, want)
+    a = P.as_av(args_av)
+    obj = P.as_hv(a.get(0))
+    obj.set("_utf8", 1)
+    P.new_av([P.new_cell(obj)])
+  end
+
+  def __perl_JSON__PP__allow_blessed(args_av, want)
+    a = P.as_av(args_av)
+    obj = P.as_hv(a.get(0))
+    obj.set("_allow_blessed", 1)
+    P.new_av([P.new_cell(obj)])
+  end
+
+  def __perl_JSON__PP__convert_blessed(args_av, want)
+    a = P.as_av(args_av)
+    obj = P.as_hv(a.get(0))
+    obj.set("_convert_blessed", 1)
+    P.new_av([P.new_cell(obj)])
+  end
+
+  def __perl_JSON__PP__allow_nonref(args_av, want)
+    a = P.as_av(args_av)
+    obj = P.as_hv(a.get(0))
+    obj.set("_allow_nonref", 1)
+    P.new_av([P.new_cell(obj)])
+  end
+
+  def __perl_JSON__PP__encode(args_av, want)
+    a = P.as_av(args_av)
+    obj = P.as_hv(a.get(0))
+    data = a.get(1)
+    P.new_av([P.new_cell(P.json_encode(data, obj))])
+  end
+
+  def __perl_JSON__PP__decode(args_av, want)
+    a = P.as_av(args_av)
+    obj = P.as_hv(a.get(0))
+    text = P.str(a.get(1))
+    P.new_av([P.new_cell(P.json_decode(text))])
+  end
+
+  def __perl_JSON__PP__encode_json(args_av, want)
+    a = P.as_av(args_av)
+    P.new_av([P.new_cell(P.json_encode(a.get(0), nil))])
+  end
+
+  def __perl_JSON__PP__decode_json(args_av, want)
+    a = P.as_av(args_av)
+    P.new_av([P.new_cell(P.json_decode(P.str(a.get(0))))])
+  end
+
+  def __perl_JSON__PP__true(args_av, want)
+    P.new_av([P.new_cell(P.json_true)])
+  end
+
+  def __perl_JSON__PP__false(args_av, want)
+    P.new_av([P.new_cell(P.json_false)])
+  end
+
+  def __perl_JSON__PP__is_bool(args_av, want)
+    a = P.as_av(args_av)
+    v = a.get(0)
+    P.new_av([P.new_cell(P.json_is_bool(v) ? 1 : "")])
+  end
+
+  # JSON aliases
+  def __perl_JSON__new(args_av, want)
+    __perl_JSON__PP__new(args_av, want)
+  end
+  def __perl_JSON__encode(args_av, want)
+    __perl_JSON__PP__encode(args_av, want)
+  end
+  def __perl_JSON__decode(args_av, want)
+    __perl_JSON__PP__decode(args_av, want)
+  end
+  def __perl_JSON__encode_json(args_av, want)
+    __perl_JSON__PP__encode_json(args_av, want)
+  end
+  def __perl_JSON__decode_json(args_av, want)
+    __perl_JSON__PP__decode_json(args_av, want)
+  end
+  def __perl_JSON__true(args_av, want)
+    __perl_JSON__PP__true(args_av, want)
+  end
+  def __perl_JSON__false(args_av, want)
+    __perl_JSON__PP__false(args_av, want)
+  end
+  def __perl_JSON__is_bool(args_av, want)
+    __perl_JSON__PP__is_bool(args_av, want)
+  end
+  def __perl_JSON__canonical(args_av, want); __perl_JSON__PP__canonical(args_av,want); end
+  def __perl_JSON__pretty(args_av, want); __perl_JSON__PP__pretty(args_av,want); end
+  def __perl_JSON__utf8(args_av, want); __perl_JSON__PP__utf8(args_av,want); end
+  def __perl_JSON__allow_blessed(args_av, want); __perl_JSON__PP__allow_blessed(args_av,want); end
+  def __perl_JSON__convert_blessed(args_av, want); __perl_JSON__PP__convert_blessed(args_av,want); end
+  def __perl_JSON__allow_nonref(args_av, want); __perl_JSON__PP__allow_nonref(args_av,want); end
+end
+
+P.register_sub("JSON::PP", "new")
+P.register_sub("JSON::PP", "canonical")
+P.register_sub("JSON::PP", "pretty")
+P.register_sub("JSON::PP", "utf8")
+P.register_sub("JSON::PP", "allow_blessed")
+P.register_sub("JSON::PP", "convert_blessed")
+P.register_sub("JSON::PP", "allow_nonref")
+P.register_sub("JSON::PP", "encode")
+P.register_sub("JSON::PP", "decode")
+P.register_sub("JSON::PP", "encode_json")
+P.register_sub("JSON::PP", "decode_json")
+P.register_sub("JSON::PP", "true")
+P.register_sub("JSON::PP", "false")
+P.register_sub("JSON::PP", "is_bool")
+P.register_sub("JSON", "new")
+P.register_sub("JSON", "canonical")
+P.register_sub("JSON", "pretty")
+P.register_sub("JSON", "utf8")
+P.register_sub("JSON", "allow_blessed")
+P.register_sub("JSON", "convert_blessed")
+P.register_sub("JSON", "allow_nonref")
+P.register_sub("JSON", "encode")
+P.register_sub("JSON", "decode")
+P.register_sub("JSON", "encode_json")
+P.register_sub("JSON", "decode_json")
+P.register_sub("JSON", "true")
+P.register_sub("JSON", "false")
+P.register_sub("JSON", "is_bool")

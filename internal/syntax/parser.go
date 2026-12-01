@@ -335,15 +335,29 @@ func varFromToken(t Token) *VarExpr {
 	return &VarExpr{node: node{t.Pos}, Sigil: sigil, Name: name, Package: pkg, Deref: deref}
 }
 
+func (p *parser) parseModuleName() string {
+	if p.cur().Kind == String {
+		t := p.next()
+		if t.Text != "" {
+			return t.Text
+		}
+		return t.StringValue
+	}
+	if p.cur().Kind != Ident {
+		return ""
+	}
+	name := p.next().Text
+	for p.cur().Kind == DoubleColon && p.peek(1).Kind == Ident {
+		p.next()
+		name += "::" + p.next().Text
+	}
+	return name
+}
+
 func (p *parser) parseUse(pos Pos) Stmt {
 	p.next()
-	module := ""
-	if p.cur().Kind == Ident || p.cur().Kind == String {
-		module = p.next().Text
-		if module == "" {
-			module = p.toks[p.i-1].StringValue
-		}
-	} else {
+	module := p.parseModuleName()
+	if module == "" {
 		p.fail(p.cur().Pos, "expected module name")
 		return nil
 	}
@@ -352,10 +366,20 @@ func (p *parser) parseUse(pos Pos) Stmt {
 		return nil
 	}
 	var args []Expr
-	for p.err == nil && p.cur().Kind != Semicolon && p.cur().Kind != RBrace && p.cur().Kind != EOF {
-		args = append(args, p.parseExpr(0))
-		if p.accept(Comma).Kind == EOF {
-			break
+	if p.accept(LParen).Kind != EOF {
+		for p.err == nil && p.cur().Kind != RParen && p.cur().Kind != EOF {
+			args = append(args, p.parseExpr(0))
+			if p.accept(Comma).Kind == EOF {
+				break
+			}
+		}
+		p.expect(RParen, ")")
+	} else {
+		for p.err == nil && p.cur().Kind != Semicolon && p.cur().Kind != RBrace && p.cur().Kind != EOF {
+			args = append(args, p.parseExpr(0))
+			if p.accept(Comma).Kind == EOF {
+				break
+			}
 		}
 	}
 	return &UseStmt{node: node{pos}, Module: module, Args: args}
@@ -724,7 +748,9 @@ func (p *parser) parseUnary() Expr {
 		return &UnaryExpr{node: node{t.Pos}, Op: "not", X: x}
 	}
 	if p.cur().Kind == Ident && isBuiltin(p.cur().Text) {
-		return p.parseBuiltinCall(p.cur().Pos, p.next().Text)
+		if p.peek(1).Kind != FatArrow && p.peek(1).Kind != Arrow {
+			return p.parseBuiltinCall(p.cur().Pos, p.next().Text)
+		}
 	}
 	return p.parsePostfix()
 }
@@ -989,9 +1015,34 @@ func (p *parser) parsePrimary() Expr {
 			body := p.parseBlock()
 			return &DoExpr{node: node{t.Pos}, Body: body}
 		}
+		if p.peek(1).Kind == FatArrow || p.peek(1).Kind == Arrow {
+			p.next()
+			return &LiteralExpr{node: node{t.Pos}, Value: t.Text}
+		}
 		if isBuiltin(t.Text) {
 			p.next()
 			return p.parseBuiltinCall(t.Pos, t.Text)
+		}
+		if p.peek(1).Kind == DoubleColon || strings.Contains(t.Text, "::") {
+			name := t.Text
+			if p.peek(1).Kind == DoubleColon {
+				name = p.parseModuleName()
+			} else {
+				p.next()
+			}
+			if name == "" {
+				p.fail(t.Pos, "expected name")
+				return nil
+			}
+			if p.cur().Kind == FatArrow || p.cur().Kind == Arrow {
+				return &LiteralExpr{node: node{t.Pos}, Value: name}
+			}
+			if p.accept(LParen).Kind != EOF {
+				args := p.parseExprList(RParen)
+				p.expect(RParen, ")")
+				return &CallExpr{node: node{t.Pos}, Name: name, Args: args, Paren: true}
+			}
+			return &CallExpr{node: node{t.Pos}, Name: name}
 		}
 		if msg, ok := unsupportedBareword(t.Text); ok {
 			p.fail(t.Pos, "%s", msg)
@@ -1082,7 +1133,7 @@ func isBuiltin(name string) bool {
 		"reverse", "sort", "map", "grep", "scalar", "defined", "undef", "ref", "length", "substr", "index", "rindex",
 		"chomp", "chop", "lc", "uc", "lcfirst", "ucfirst", "chr", "ord", "hex", "oct", "quotemeta",
 		"abs", "int", "sqrt", "sin", "cos", "atan2", "log", "exp", "keys", "values", "each", "exists",
-		"delete", "die", "warn", "exit", "bless", "wantarray":
+		"delete", "die", "warn", "exit", "bless", "wantarray", "require":
 		return true
 	}
 	return false
@@ -1105,6 +1156,14 @@ func (p *parser) parseBuiltinCall(pos Pos, name string) Expr {
 	}
 	if name == "wantarray" {
 		return &CallExpr{node: node{pos}, Name: name}
+	}
+	if name == "require" && !paren {
+		if p.cur().Kind == Ident && p.peek(1).Kind != LParen {
+			mod := p.parseModuleName()
+			if mod != "" {
+				return &CallExpr{node: node{pos}, Name: name, Args: []Expr{&LiteralExpr{node: node{pos}, Value: mod}}}
+			}
+		}
 	}
 	if name == "undef" && (p.cur().Kind == Comma || p.cur().Kind == RParen || p.cur().Kind == RBrace || p.cur().Kind == Semicolon || p.cur().Kind == EOF) {
 		return &CallExpr{node: node{pos}, Name: name}
