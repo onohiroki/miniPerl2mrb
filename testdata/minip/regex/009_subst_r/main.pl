@@ -1,0 +1,13 @@
+my $s = "abc";
+my $t = ($s =~ s/b/B/r);
+print "$s|$t\n";
+my $s2 = "abc";
+my $t2 = ($s2 =~ s/x/X/r);
+print "$s2|$t2\n";
+my $s3 = "aaa";
+my $t3 = ($s3 =~ s/a/b/gr);
+print "$s3|$t3\n";
+my $x = "foo";
+my $y = $x =~ s/o/0/r;
+print "$y\n";
+print "$x\n";

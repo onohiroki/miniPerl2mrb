@@ -1490,7 +1490,8 @@ func (c *Compiler) compileSortBlock(s *scope, e *syntax.CallExpr, dst int) {
 func isKnownScalarBuiltin(name string) bool {
 	switch name {
 	case "defined", "ref", "length", "substr", "index", "rindex", "lc", "uc", "lcfirst", "ucfirst",
-		"chr", "ord", "hex", "oct", "quotemeta", "abs", "int", "sqrt", "sin", "cos", "atan2", "log", "exp":
+		"chr", "ord", "hex", "oct", "quotemeta", "abs", "int", "sqrt", "sin", "cos", "atan2", "log", "exp",
+		"rand", "srand", "time":
 		return true
 	}
 	return false

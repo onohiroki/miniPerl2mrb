@@ -1129,6 +1129,9 @@ func parseNumber(text string) any {
 
 func validateRegexFlags(op, flags string) string {
 	allowed := "imsxg"
+	if op == "s" {
+		allowed = "imsxgr"
+	}
 	if op == "tr" || op == "y" {
 		allowed = "ds"
 	}
@@ -1145,7 +1148,7 @@ func isBuiltin(name string) bool {
 	case "print", "say", "printf", "sprintf", "join", "split", "push", "pop", "shift", "unshift", "splice",
 		"reverse", "sort", "map", "grep", "scalar", "defined", "undef", "ref", "length", "substr", "index", "rindex",
 		"chomp", "chop", "lc", "uc", "lcfirst", "ucfirst", "chr", "ord", "hex", "oct", "quotemeta",
-		"abs", "int", "sqrt", "sin", "cos", "atan2", "log", "exp", "keys", "values", "each", "exists",
+		"abs", "int", "sqrt", "sin", "cos", "atan2", "log", "exp", "rand", "srand", "time", "keys", "values", "each", "exists",
 		"delete", "die", "warn", "exit", "bless", "wantarray", "require":
 		return true
 	}
@@ -1216,7 +1219,7 @@ func (p *parser) parseBuiltinCall(pos Pos, name string) Expr {
 func isUnaryBuiltin(name string) bool {
 	switch name {
 	case "scalar", "defined", "undef", "ref", "length", "lc", "uc", "lcfirst", "ucfirst", "chr", "ord", "hex", "oct",
-		"quotemeta", "abs", "int", "sqrt", "sin", "cos", "log", "exp", "keys", "values", "each", "exists", "delete", "chomp", "chop":
+		"quotemeta", "abs", "int", "sqrt", "sin", "cos", "log", "exp", "rand", "srand", "time", "keys", "values", "each", "exists", "delete", "chomp", "chop":
 		return true
 	}
 	return false

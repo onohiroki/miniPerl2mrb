@@ -193,7 +193,13 @@ func (c *Compiler) compileSubst(s *scope, target syntax.Expr, e *syntax.SubstExp
 	} else {
 		c.compileInteger(s, global, 0)
 	}
-	c.emitModuleCall(s, "subst", []int{cell, pattern, replacement, global}, dst)
+	rmode := s.alloc(1)
+	if strings.Contains(e.Flags, "r") {
+		c.compileInteger(s, rmode, 1)
+	} else {
+		c.compileInteger(s, rmode, 0)
+	}
+	c.emitModuleCall(s, "subst", []int{cell, pattern, replacement, global, rmode}, dst)
 }
 
 func (c *Compiler) compileTranslit(s *scope, target syntax.Expr, e *syntax.TranslitExpr, dst int) {

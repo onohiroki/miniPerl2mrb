@@ -1,0 +1,12 @@
+srand(1);
+my $r = rand();
+print($r >= 0 && $r < 1 ? "ok\n" : "bad\n");
+srand(1);
+my $r2 = rand();
+print($r == $r2 ? "ok\n" : "bad\n");
+srand(1);
+my $r3 = rand(10);
+print($r3 >= 0 && $r3 < 10 ? "ok\n" : "bad\n");
+my $t = time();
+print(defined($t) ? "ok\n" : "bad\n");
+print($t >= 0 ? "ok\n" : "bad\n");

@@ -720,6 +720,25 @@ module P
   def self.atan2(a, b); Math.atan2(num(a), num(b)); end
   def self.log(value); Math.log(num(value)); end
   def self.exp(value); Math.exp(num(value)); end
+  def self.rand(*args)
+    if args.empty?
+      Kernel.rand
+    else
+      n = num(args[0])
+      n = 1.0 if n == 0
+      Kernel.rand * n
+    end
+  end
+  def self.srand(*args)
+    if args.empty?
+      Kernel.srand
+    else
+      Kernel.srand(int(args[0]))
+    end
+  end
+  def self.time
+    Time.now.to_i
+  end
   def self.quotemeta(value)
     str(value).gsub(/([.^$*+?{}[\]\\|()])/, '\\\\\1')
   end
@@ -1032,9 +1051,10 @@ module P
     out
   end
 
-  def self.subst(cell, pattern, replacement, global)
+  def self.subst(cell, pattern, replacement, global, rmode = nil)
     re = as_regex(pattern)
     text = str(cell.get)
+    r = truthy(rmode)
     out = ""
     pos = 0
     count = 0
@@ -1057,10 +1077,12 @@ module P
         pos = last
       end
     end
-    return 0 if count == 0
+    if count == 0
+      return r ? text : 0
+    end
     out << text[pos..-1]
-    cell.set(out)
-    count
+    cell.set(out) unless r
+    r ? out : count
   end
 
   def self.translit_chars(value)

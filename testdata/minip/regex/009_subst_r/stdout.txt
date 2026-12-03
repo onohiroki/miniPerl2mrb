@@ -1,0 +1,5 @@
+abc|aBc
+abc|abc
+aaa|bbb
+f0o
+foo
