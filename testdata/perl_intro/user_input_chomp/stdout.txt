@@ -1,0 +1,2 @@
+Hi there! What's your name? And your favorite color is? 
+Alice, I like the Blue color too :)

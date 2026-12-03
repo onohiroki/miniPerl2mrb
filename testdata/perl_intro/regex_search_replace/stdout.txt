@@ -1,0 +1,16 @@
+simple replace:              test string
+using different delimiter:   25-04-2016
+replacing special character: ===== Have a great day =====
+swapping words:              day and night
+
+$sentence:     thIs iS a saMple StrIng
+Changing case: This is a sample string
+
+$numbers:  34 28 91 42 5
+numbers%5: 4 3 1 2 0
+
+$numbers: 1 2 3 4 5
+numbers!: 1 2 6 24 120
+
+$line:     Can you spot the the mistakes? I i seem to not
+corrected: Can you spot the mistakes? I seem to not

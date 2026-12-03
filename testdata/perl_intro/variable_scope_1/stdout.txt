@@ -1,0 +1,1 @@
+Yeehaw! $num1 is visible in this scope, its value is: 25

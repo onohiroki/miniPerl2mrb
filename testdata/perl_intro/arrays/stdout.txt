@@ -1,0 +1,20 @@
+@places: Bangalore Chennai Coimbatore
+@prime_numbers: 2 3 5 7
+@mixed_arr: Hello 1 q Bangalore Chennai Coimbatore Harry Potter
+My favorite books: Harry Potter, Sherlock Holmes, To Kill a Mocking Bird
+
+First item in @places: Bangalore
+Last  item in @places: Coimbatore
+Third last item in @mixed_arr: Chennai
+2nd and 3rd item in @prime_numbers: 3 5
+
+Index of last item in @places: 2
+Number of items in @places:    3
+
+Manually add item: Bangalore Chennai Coimbatore Salem
+shift:             Chennai Coimbatore Salem
+pop:               Chennai Coimbatore
+push:              Chennai Coimbatore Mysore
+unshift:           Hyderabad Chennai Coimbatore Mysore
+$#places = 1       Hyderabad Chennai
+$#places = -1      

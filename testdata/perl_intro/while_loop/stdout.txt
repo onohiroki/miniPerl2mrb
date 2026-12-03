@@ -1,0 +1,1 @@
+Enter a palindrome string: Enter a palindrome string: 

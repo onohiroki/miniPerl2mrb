@@ -1,0 +1,8 @@
+-----------------------------
+         Hello World         
+-----------------------------
+Sum of numbers from 1 to 100 is: 5050
+
+@values:   34 234 0 64 97 18 53
+Min value: 0
+Max value: 234

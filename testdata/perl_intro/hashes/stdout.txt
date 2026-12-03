@@ -1,0 +1,10 @@
+Rahul's mark: 86
+Favorite detective book: Sherlock Holmes
+
+All the keys of %marks: Rahul Rajan Rohit
+All the values of %fav_book: Harry Potter, Sherlock Holmes, The Da Vinci Code
+
+printing %marks by iterating over keys
+Rahul: 86
+Rajan: 79
+Rohit: 75

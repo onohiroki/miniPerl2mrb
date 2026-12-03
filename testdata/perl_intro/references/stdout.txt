@@ -1,0 +1,5 @@
+cat
+1 2 3 4 5
+blue
+keys of %hash_var: car color
+Would you like to have 'North' speciality 'makki roti' today?

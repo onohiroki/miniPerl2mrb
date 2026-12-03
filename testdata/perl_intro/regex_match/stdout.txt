@@ -1,0 +1,16 @@
+$string: This is a sample string
+
+$string has the pattern 'is'
+$string does not have the pattern 'this'
+$string has the pattern 'this' when matching case-insensitively
+
+Pattern specified:             '\bis'
+String before matched pattern: 'This '
+String matching pattern:       'is'
+String after matched pattern:  ' a sample string'
+
+Word starting with 's' and ending with 'e': sample
+All words in $string: 'This' 'is' 'a' 'sample' 'string' 
+
+Output when pattern matches: '1'
+Output when pattern does not match: ''

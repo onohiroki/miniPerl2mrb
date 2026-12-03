@@ -1,0 +1,7 @@
+This is a string
+Hello\tWorld
+Hello	World
+The Ultimate Answer to Life, The Universe and Everything is...42!
+42 + 16 = 58
+This is a string with concatenation
+Printing 42 five times: 4242424242

@@ -1,0 +1,6 @@
+***** Have a great day *****
+Don't lose hope :)
+This is a sentence
+simplicity is the ultimate sophistication
+$mixed_str: He has 5 cricket bats, 2 sets of stumps and a glove set
+$mixed_str has 40 letters and 2 digits
