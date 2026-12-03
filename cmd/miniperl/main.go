@@ -61,11 +61,18 @@ func run(args []string) int {
 		fmt.Fprintf(os.Stderr, "miniperl: %v\n", err)
 		return 1
 	}
+	hostEnv := make(map[string]string)
+	for _, kv := range os.Environ() {
+		if i := strings.IndexByte(kv, '='); i >= 0 {
+			hostEnv[kv[:i]] = kv[i+1:]
+		}
+	}
 	ctx := context.Background()
 	irep, err := perl2mrb.Compile(ctx, src, perl2mrb.Options{
 		FilePath:    path,
 		DebugInfo:   *debug,
 		ModulePaths: includes,
+		Env:         hostEnv,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "miniperl: %v\n", err)

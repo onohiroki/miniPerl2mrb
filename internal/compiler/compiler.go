@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/onohiroki/go-mrbc/bytecode"
@@ -17,6 +18,7 @@ type Options struct {
 	DebugInfo   bool
 	Runtime     []byte
 	ModulePaths []string
+	Env         map[string]string
 }
 
 type Error struct {
@@ -172,6 +174,22 @@ func (c *Compiler) initSpecials(s *scope) {
 			c.emitNewAV(s, svSlot)
 		} else {
 			c.emitNewHV(s, svSlot)
+		}
+		if sv.sigil == '%' && sv.name == "ENV" && len(c.opts.Env) > 0 {
+			keys := make([]string, 0, len(c.opts.Env))
+			for k := range c.opts.Env {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			for _, k := range keys {
+				keyReg := s.alloc(1)
+				valReg := s.alloc(1)
+				cellReg := s.alloc(1)
+				c.compileStringLiteral(s, keyReg, k)
+				c.compileStringLiteral(s, valReg, c.opts.Env[k])
+				c.emitModuleCall(s, "hv_lcell", []int{svSlot, keyReg}, cellReg)
+				c.emitMethodCall(s, cellReg, "set", []int{valReg}, -1)
+			}
 		}
 		svGV := globalName(s.key(svExpr))
 		c.fileGlobals[s.key(svExpr)] = svGV
@@ -337,7 +355,9 @@ func (c *Compiler) emitModuleCall(s *scope, method string, args []int, dst int) 
 		s.emitMove(base+1+i, arg)
 	}
 	s.emit(bytecode.OpSEND, uint32(base), s.sym(method), uint32(len(args)))
-	s.emitMove(dst, base)
+	if dst >= 0 {
+		s.emitMove(dst, base)
+	}
 }
 
 func (c *Compiler) emitMethodCall(s *scope, recv int, method string, args []int, dst int) {
@@ -347,7 +367,9 @@ func (c *Compiler) emitMethodCall(s *scope, recv int, method string, args []int,
 		s.emitMove(base+1+i, arg)
 	}
 	s.emit(bytecode.OpSEND, uint32(base), s.sym(method), uint32(len(args)))
-	s.emitMove(dst, base)
+	if dst >= 0 {
+		s.emitMove(dst, base)
+	}
 }
 
 func (c *Compiler) emitTruthy(s *scope, value, dst int) {

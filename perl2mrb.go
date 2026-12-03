@@ -25,6 +25,7 @@ type Options struct {
 	DebugInfo   bool
 	Runtime     []byte
 	ModulePaths []string
+	Env         map[string]string
 }
 
 func Check(filename string, src []byte) error {
@@ -48,6 +49,7 @@ func Compile(ctx context.Context, src []byte, opts Options) (*bytecode.Irep, err
 		DebugInfo:   opts.DebugInfo,
 		Runtime:     runtime,
 		ModulePaths: opts.ModulePaths,
+		Env:         opts.Env,
 	})
 	if err != nil {
 		return nil, err
