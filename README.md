@@ -66,3 +66,7 @@ miniPerl2mrb/
 CPAN 互換、Perl 5 の完全な文法、ファイル I/O、プロセス・ネットワーク、
 スレッド、型グロブ、シンボルテーブル、`local`、`state`、`format`、`tie`、
 `SUPER`、`AUTOLOAD`、`overload`、文字列 `eval` は対象外です。
+
+## 借用・引用しているもの
+
+- `testdata/perl_intro/`: [learnbyexample/Perl_intro](https://github.com/learnbyexample/Perl_intro) の `perl_programs/` にあるサンプルスクリプトの一部を、`perlcompat` 用テストケースとして取り込んでいます。元の著作物は Sundeep Agarwal によるもので、[CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) で提供されています。比較テスト用に、ハッシュ表示順の `sort` 化や乱数の固定化など、決定的に実行するための最小限の調整を加えています。詳細は `testdata/perl_intro/README.md` を参照してください。
