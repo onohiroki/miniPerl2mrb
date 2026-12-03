@@ -430,7 +430,11 @@ func (p *parser) parseFor(pos Pos) Stmt {
 		return &ForeachStmt{node: node{pos}, Var: v, Decl: true, List: list, Body: body}
 	}
 	if p.cur().Kind != LParen {
-		p.fail(p.cur().Pos, "expected ( after for")
+		if p.cur().Kind == Var {
+			p.fail(p.cur().Pos, "for/foreach loop variable must be declared with my")
+		} else {
+			p.fail(p.cur().Pos, "expected ( after for")
+		}
 		return nil
 	}
 	if p.looksLikeCFor() {
@@ -1173,9 +1177,14 @@ func (p *parser) parseBuiltinCall(pos Pos, name string) Expr {
 			t := p.next()
 			args = append(args, &HandleExpr{node: node{t.Pos}, Name: t.Text})
 		} else if p.cur().Kind == Ident && p.peek(1).Kind != LParen && p.peek(1).Kind != Comma && p.peek(1).Kind != Semicolon && p.peek(1).Kind != RParen && p.peek(1).Kind != RBrace && p.peek(1).Kind != EOF {
-			// likely filehandle: print FH "..."
-			p.fail(p.cur().Pos, "file I/O is not supported")
-			return nil
+			// likely filehandle: print FH "..." - but not if followed by builtin-like keywords
+			switch p.cur().Text {
+			case "exists", "defined", "delete", "undef", "scalar", "keys", "values":
+				// not a filehandle
+			default:
+				p.fail(p.cur().Pos, "file I/O is not supported")
+				return nil
+			}
 		}
 	}
 
@@ -1198,7 +1207,7 @@ func (p *parser) parseBuiltinCall(pos Pos, name string) Expr {
 func isUnaryBuiltin(name string) bool {
 	switch name {
 	case "scalar", "defined", "undef", "ref", "length", "lc", "uc", "lcfirst", "ucfirst", "chr", "ord", "hex", "oct",
-		"quotemeta", "abs", "int", "sqrt", "sin", "cos", "log", "exp", "keys", "values", "each", "chomp", "chop":
+		"quotemeta", "abs", "int", "sqrt", "sin", "cos", "log", "exp", "keys", "values", "each", "exists", "delete", "chomp", "chop":
 		return true
 	}
 	return false
