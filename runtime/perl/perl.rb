@@ -174,6 +174,23 @@ module P
       size - 1
     end
 
+    def set_last(index)
+      n = P.int(index)
+      n = -1 if n < -1
+      target = n + 1
+      if target <= 0
+        @cells.clear
+      elsif target < @cells.length
+        @cells = @cells[0, target]
+      else
+        while @cells.length < target
+          @cells << Cell.new(nil)
+        end
+      end
+      reset_iter
+      n
+    end
+
     def replace_cells(cells)
       @cells = cells.map { |c| c || Cell.new(nil) }
       reset_iter
@@ -618,6 +635,10 @@ module P
 
   def self.av_last(av)
     as_av(av).last
+  end
+
+  def self.av_set_last(av, value)
+    as_av(av).set_last(value)
   end
 
   def self.av_slice(av, indices)
@@ -1189,6 +1210,42 @@ module P
     r ? out : count
   end
 
+  def self.subst_eval(cell, pattern, callback, global, rmode = nil)
+    re = as_regex(pattern)
+    text = str(cell.get)
+    r = truthy(rmode)
+    out = ""
+    pos = 0
+    count = 0
+    while pos <= text.length
+      data = re.match(text, pos)
+      break if data.nil?
+      first = data.begin(0)
+      last = data.end(0)
+      out << text[pos...first]
+      remember_match(text, data)
+      repl = call(callback, AV.new([]), 1)
+      repl = list_scalar(repl) if repl.is_a?(AV)
+      out << str(repl)
+      count += 1
+      pos = last
+      break unless truthy(global)
+      if first == last
+        break if last >= text.length
+        out << text[last]
+        pos = last + 1
+      else
+        pos = last
+      end
+    end
+    if count == 0
+      return r ? text : 0
+    end
+    out << text[pos..-1]
+    cell.set(out) unless r
+    r ? out : count
+  end
+
   def self.translit_chars(value)
     chars = str(value).chars
     out = []
@@ -1215,30 +1272,40 @@ module P
     flags = str(flags)
     delete_mode = flags.include?("d")
     squeeze = flags.include?("s")
+    complement = flags.include?("c")
+    rmode = flags.include?("r")
     replacements = sources if replacements.empty? && !delete_mode
-    mapping = {}
-    sources.each_with_index do |ch, i|
-      target = replacements[i] || replacements.last
-      mapping[ch] = delete_mode ? nil : target
-    end
+    src_map = {}
+    sources.each { |ch| src_map[ch] = true }
+    repl_last = replacements.empty? ? nil : replacements.last
     result = ""
     previous = nil
     count = 0
     str(cell.get).chars.each do |ch|
-      unless mapping.key?(ch)
+      matched = src_map.key?(ch)
+      matched = !matched if complement
+      unless matched
         result << ch
         previous = ch
         next
       end
       count += 1
-      value = mapping[ch]
+      if delete_mode
+        next
+      end
+      if complement
+        value = repl_last
+      else
+        idx = sources.index(ch) || 0
+        value = replacements[idx] || repl_last
+      end
       next if value.nil?
       next if squeeze && previous == value
       result << value
       previous = value
     end
-    cell.set(result)
-    count
+    cell.set(result) unless rmode
+    rmode ? result : count
   end
 
   def self.flipflop_active(id)
@@ -1573,7 +1640,7 @@ module P
   end
 
   def self.list_from_value(value)
-    AV.new([value])
+    AV.new([Cell.new(value)])
   end
 
   def self.av_push_value(av, value)
@@ -1651,6 +1718,11 @@ module P
   def self.print_list(list)
     as_av(list).values.each { |v| Kernel.print(str(v)) }
     1
+  end
+
+  def self.readline_stdin
+    line = STDIN.gets
+    line.nil? ? nil : line
   end
 
   def self.say_list(list)

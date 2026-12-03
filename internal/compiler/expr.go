@@ -197,6 +197,14 @@ func (c *Compiler) compileInterpolated(s *scope, e syntax.Expr, dst int) {
 		c.emitModuleCall(s, "interp_container", []int{value}, dst)
 		return
 	}
+	if sl, ok := e.(*syntax.SliceExpr); ok {
+		if v, ok := sl.Base.(*syntax.VarExpr); ok && (v.Sigil == '@' || v.Sigil == '%') {
+			value := s.alloc(1)
+			c.compileSlice(s, sl, contextList, value)
+			c.emitModuleCall(s, "interp_container", []int{value}, dst)
+			return
+		}
+	}
 	c.compileExpr(s, e, contextScalar, dst)
 }
 
@@ -876,6 +884,17 @@ func (c *Compiler) compileElementBase(s *scope, e syntax.Expr, sigil byte, dst i
 		c.compileVarContainer(s, container, dst)
 		return
 	}
+	if v, ok := e.(*syntax.VarExpr); ok && v.Sigil == '$' && v.Deref && v.Base == nil {
+		ref := &syntax.VarExpr{Sigil: '$', Name: v.Name, Package: v.Package}
+		value := s.alloc(1)
+		c.compileVar(s, ref, contextScalar, value)
+		c.ensureContainer(s, value, -1, sigil, dst, ref)
+		return
+	}
+	if v, ok := e.(*syntax.VarExpr); ok && (v.Sigil == '@' || v.Sigil == '%') && !v.Deref && v.Base == nil {
+		c.compileVarContainer(s, v, dst)
+		return
+	}
 	c.compileExpr(s, e, contextScalar, dst)
 }
 
@@ -1054,6 +1073,16 @@ func (c *Compiler) compileLValueWrite(s *scope, e syntax.Expr, value int) {
 			c.failNode(n, "array/hash assignment requires list context")
 			return
 		}
+		if strings.HasPrefix(n.Name, "#") {
+			name := strings.TrimPrefix(n.Name, "#")
+			av := &syntax.VarExpr{Sigil: '@', Name: name, Package: n.Package}
+			container := s.alloc(1)
+			c.compileVarContainer(s, av, container)
+			c.emitModuleCall(s, "as_av", []int{container}, container)
+			discard := s.alloc(1)
+			c.emitModuleCall(s, "av_set_last", []int{container, value}, discard)
+			return
+		}
 		if n.Name == "@" {
 			discard := s.alloc(1)
 			c.emitModuleCall(s, "set_err", []int{value}, discard)
@@ -1163,6 +1192,19 @@ func (c *Compiler) compileCall(s *scope, e *syntax.CallExpr, ctx exprContext, ds
 		list := s.alloc(1)
 		c.compileArgsList(s, args, list)
 		c.emitModuleCall(s, method, []int{list}, dst)
+	case "readline":
+		if len(e.Args) == 1 {
+			if h, ok := e.Args[0].(*syntax.HandleExpr); ok {
+				if h.Name != "STDIN" {
+					c.failNode(h, "unsupported input handle %s", h.Name)
+					return
+				}
+				c.emitModuleCall(s, "readline_stdin", nil, dst)
+				return
+			}
+		}
+		c.failNode(e, "readline is only supported for <STDIN>")
+		return
 	case "split":
 		c.compileSplit(s, e, ctx, dst)
 	case "sprintf", "join", "die", "warn", "exit":

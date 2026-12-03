@@ -185,8 +185,6 @@ func (c *Compiler) compileSubst(s *scope, target syntax.Expr, e *syntax.SubstExp
 	c.compileRegexTarget(s, target, cell)
 	pattern := s.alloc(1)
 	c.compileRegexPattern(s, &syntax.RegexExpr{Pattern: e.Pattern, Flags: e.Flags}, pattern)
-	replacement := s.alloc(1)
-	c.compileStringLiteral(s, replacement, e.Replacement)
 	global := s.alloc(1)
 	if strings.Contains(e.Flags, "g") {
 		c.compileInteger(s, global, 1)
@@ -199,6 +197,24 @@ func (c *Compiler) compileSubst(s *scope, target syntax.Expr, e *syntax.SubstExp
 	} else {
 		c.compileInteger(s, rmode, 0)
 	}
+	if strings.Contains(e.Flags, "e") {
+		expr, err := syntax.ParseExpr(e.Replacement)
+		if err != nil {
+			c.failNode(e, "invalid s///e replacement: %v", err)
+			return
+		}
+		cb := s.alloc(1)
+		anon := &syntax.AnonymousSubExpr{
+			Body: []syntax.Stmt{
+				&syntax.ReturnStmt{Value: expr},
+			},
+		}
+		c.compileAnonymousSub(s, anon, cb)
+		c.emitModuleCall(s, "subst_eval", []int{cell, pattern, cb, global, rmode}, dst)
+		return
+	}
+	replacement := s.alloc(1)
+	c.compileStringLiteral(s, replacement, e.Replacement)
 	c.emitModuleCall(s, "subst", []int{cell, pattern, replacement, global, rmode}, dst)
 }
 

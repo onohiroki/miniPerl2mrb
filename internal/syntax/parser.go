@@ -26,6 +26,19 @@ func Parse(src []byte, file string) (*Program, error) {
 	return &Program{Body: body}, nil
 }
 
+func ParseExpr(src string) (Expr, error) {
+	toks, err := Lex([]byte(src), "(subst-e)")
+	if err != nil {
+		return nil, err
+	}
+	p := &parser{toks: toks, file: "(subst-e)"}
+	expr := p.parseExpr(0)
+	if p.err != nil {
+		return nil, p.err
+	}
+	return expr, nil
+}
+
 func (p *parser) cur() Token { return p.toks[p.i] }
 func (p *parser) peek(n int) Token {
 	i := p.i + n
@@ -1090,6 +1103,12 @@ func (p *parser) parsePrimary() Expr {
 			return nil
 		}
 		if t.Kind == Lt {
+			if p.peek(1).Kind == Ident && p.peek(1).Text == "STDIN" && p.peek(2).Kind == Gt {
+				p.next() // <
+				p.next() // STDIN
+				p.next() // >
+				return &CallExpr{node: node{t.Pos}, Name: "readline", Args: []Expr{&HandleExpr{node: node{t.Pos}, Name: "STDIN"}}}
+			}
 			p.fail(t.Pos, "file I/O is not supported")
 			return nil
 		}
@@ -1133,10 +1152,10 @@ func parseNumber(text string) any {
 func validateRegexFlags(op, flags string) string {
 	allowed := "imsxg"
 	if op == "s" {
-		allowed = "imsxgr"
+		allowed = "egimsxr"
 	}
 	if op == "tr" || op == "y" {
-		allowed = "ds"
+		allowed = "cdsr"
 	}
 	for _, flag := range flags {
 		if !strings.ContainsRune(allowed, flag) {
@@ -1152,7 +1171,7 @@ func isBuiltin(name string) bool {
 		"reverse", "sort", "map", "grep", "scalar", "defined", "undef", "ref", "length", "substr", "index", "rindex",
 		"chomp", "chop", "lc", "uc", "lcfirst", "ucfirst", "chr", "ord", "hex", "oct", "quotemeta",
 		"abs", "int", "sqrt", "sin", "cos", "atan2", "log", "exp", "rand", "srand", "time", "localtime", "gmtime", "keys", "values", "each", "exists",
-		"delete", "die", "warn", "exit", "bless", "wantarray", "require":
+		"delete", "die", "warn", "exit", "bless", "wantarray", "require", "readline":
 		return true
 	}
 	return false
@@ -1222,7 +1241,7 @@ func (p *parser) parseBuiltinCall(pos Pos, name string) Expr {
 func isUnaryBuiltin(name string) bool {
 	switch name {
 	case "scalar", "defined", "undef", "ref", "length", "lc", "uc", "lcfirst", "ucfirst", "chr", "ord", "hex", "oct",
-		"quotemeta", "abs", "int", "sqrt", "sin", "cos", "log", "exp", "rand", "srand", "time", "localtime", "gmtime", "keys", "values", "each", "exists", "delete", "chomp", "chop":
+		"quotemeta", "abs", "int", "sqrt", "sin", "cos", "log", "exp", "rand", "srand", "time", "localtime", "gmtime", "keys", "values", "each", "exists", "delete", "chomp", "chop", "readline":
 		return true
 	}
 	return false
@@ -1255,6 +1274,7 @@ func parseStringParts(raw string, quote byte, interpolate bool) []StringPart {
 			sigil := raw[i]
 			j := i + 1
 			name := ""
+			deref := false
 			if j < len(raw) && raw[j] == '{' {
 				j++
 				start := j
@@ -1264,6 +1284,38 @@ func parseStringParts(raw string, quote byte, interpolate bool) []StringPart {
 				name = raw[start:j]
 				if j < len(raw) {
 					j++
+				}
+			} else if j < len(raw) && raw[j] == '$' && j+1 < len(raw) && (raw[j+1] == '{' || isIdentStart(raw[j+1]) || (raw[j+1] >= '0' && raw[j+1] <= '9')) {
+				deref = true
+				j++ // inner $
+				if j < len(raw) && raw[j] == '{' {
+					j++
+					start := j
+					for j < len(raw) && raw[j] != '}' {
+						j++
+					}
+					name = raw[start:j]
+					if j < len(raw) {
+						j++
+					}
+				} else if j < len(raw) && (raw[j] >= '0' && raw[j] <= '9') {
+					start := j
+					for j < len(raw) && (raw[j] >= '0' && raw[j] <= '9') {
+						j++
+					}
+					name = raw[start:j]
+				} else {
+					start := j
+					for j < len(raw) && isIdentPart(raw[j]) {
+						j++
+					}
+					if j+1 < len(raw) && raw[j] == ':' && raw[j+1] == ':' {
+						j += 2
+						for j < len(raw) && isIdentPart(raw[j]) {
+							j++
+						}
+					}
+					name = raw[start:j]
 				}
 			} else {
 				start := j
@@ -1277,6 +1329,11 @@ func parseStringParts(raw string, quote byte, interpolate bool) []StringPart {
 					j++
 				} else if j < len(raw) && sigil == '%' && raw[j] == '+' {
 					j++
+				} else if j < len(raw) && raw[j] == '#' && sigil == '$' && j+1 < len(raw) && isIdentStart(raw[j+1]) {
+					j++ // '#'
+					for j < len(raw) && isIdentPart(raw[j]) {
+						j++
+					}
 				} else {
 					for j < len(raw) && isIdentPart(raw[j]) {
 						j++
@@ -1292,7 +1349,7 @@ func parseStringParts(raw string, quote byte, interpolate bool) []StringPart {
 			}
 			if name != "" {
 				flush()
-				var expr Expr = &VarExpr{node: node{}, Sigil: sigil, Name: name}
+				var expr Expr = &VarExpr{node: node{}, Sigil: sigil, Name: name, Deref: deref}
 				if j < len(raw) && (raw[j] == '{' || raw[j] == '[') {
 					open := raw[j]
 					close := byte('}')
@@ -1302,6 +1359,8 @@ func parseStringParts(raw string, quote byte, interpolate bool) []StringPart {
 					if key, end, ok := parseInterpolationKey(raw, j+1, close); ok {
 						if open == '{' {
 							expr = &HashIndexExpr{node: node{}, Base: expr, Key: key}
+						} else if sigil == '@' {
+							expr = &SliceExpr{node: node{}, Base: expr, Indices: []Expr{key}}
 						} else {
 							expr = &IndexExpr{node: node{}, Base: expr, Index: key}
 						}
@@ -1317,6 +1376,8 @@ func parseStringParts(raw string, quote byte, interpolate bool) []StringPart {
 					if key, end, ok := parseInterpolationKey(raw, j+3, close); ok {
 						if open == '{' {
 							expr = &HashIndexExpr{node: node{}, Base: expr, Key: key}
+						} else if v, ok2 := expr.(*VarExpr); ok2 && v.Sigil == '@' {
+							expr = &SliceExpr{node: node{}, Base: expr, Indices: []Expr{key}}
 						} else {
 							expr = &IndexExpr{node: node{}, Base: expr, Index: key}
 						}
@@ -1335,6 +1396,62 @@ func parseStringParts(raw string, quote byte, interpolate bool) []StringPart {
 	}
 	flush()
 	return parts
+}
+
+func parseInterpolationSimple(raw string, start int) (Expr, int, bool) {
+	i := start
+	if i >= len(raw) {
+		return nil, start, false
+	}
+	if raw[i] == '$' {
+		i++
+		nameStart := i
+		for i < len(raw) && isIdentPart(raw[i]) {
+			i++
+		}
+		if nameStart == i {
+			return nil, start, false
+		}
+		return &VarExpr{node: node{}, Sigil: '$', Name: raw[nameStart:i]}, i, true
+	}
+	if raw[i] == '\'' || raw[i] == '"' {
+		quote := raw[i]
+		i++
+		var value strings.Builder
+		for i < len(raw) && raw[i] != quote {
+			if raw[i] == '\\' && i+1 < len(raw) {
+				i++
+			}
+			value.WriteByte(raw[i])
+			i++
+		}
+		if i >= len(raw) {
+			return nil, start, false
+		}
+		i++
+		return &LiteralExpr{node: node{}, Value: value.String()}, i, true
+	}
+	if (raw[i] >= '0' && raw[i] <= '9') || raw[i] == '-' {
+		numStart := i
+		if raw[i] == '-' {
+			i++
+		}
+		for i < len(raw) && (raw[i] >= '0' && raw[i] <= '9' || (raw[i] == '.' && i+1 < len(raw) && raw[i+1] != '.')) {
+			i++
+		}
+		if i == numStart || (raw[numStart] == '-' && i == numStart+1) {
+			return nil, start, false
+		}
+		return &LiteralExpr{node: node{}, Value: parseNumber(raw[numStart:i])}, i, true
+	}
+	if isIdentStart(raw[i]) {
+		nameStart := i
+		for i < len(raw) && isIdentPart(raw[i]) {
+			i++
+		}
+		return &LiteralExpr{node: node{}, Value: raw[nameStart:i]}, i, true
+	}
+	return nil, start, false
 }
 
 func parseInterpolationKey(raw string, start int, close byte) (Expr, int, bool) {
@@ -1377,7 +1494,7 @@ func parseInterpolationKey(raw string, start int, close byte) (Expr, int, bool) 
 		if raw[i] == '-' {
 			i++
 		}
-		for i < len(raw) && (raw[i] >= '0' && raw[i] <= '9' || raw[i] == '.') {
+		for i < len(raw) && (raw[i] >= '0' && raw[i] <= '9' || (raw[i] == '.' && i+1 < len(raw) && raw[i+1] != '.')) {
 			i++
 		}
 		expr = &LiteralExpr{node: node{}, Value: parseNumber(raw[numStart:i])}
@@ -1392,6 +1509,25 @@ func parseInterpolationKey(raw string, start int, close byte) (Expr, int, bool) 
 	}
 	for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t') {
 		i++
+	}
+	if i+1 < len(raw) && raw[i] == '.' && raw[i+1] == '.' {
+		op := ".."
+		j := i + 2
+		if j < len(raw) && raw[j] == '.' {
+			op = "..."
+			j++
+		}
+		k := j
+		for k < len(raw) && (raw[k] == ' ' || raw[k] == '\t') {
+			k++
+		}
+		if right, end, ok := parseInterpolationSimple(raw, k); ok {
+			expr = &RangeExpr{node: node{}, Left: expr, Right: right, Op: op}
+			i = end
+			for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t') {
+				i++
+			}
+		}
 	}
 	if i >= len(raw) || raw[i] != close {
 		return nil, start, false
