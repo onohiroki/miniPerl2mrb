@@ -74,17 +74,21 @@ module P
     end
 
     def raw(index)
+      index = P.int(index)
       index = size + index if index < 0
       return nil if index < 0 || index >= size
       @cells[index]
     end
 
     def cell(index, create = false)
+      index = P.int(index)
       index = size + index if index < 0
       if create
+        return Cell.new(nil) if index < 0
         while @cells.length <= index
           @cells << Cell.new(nil)
         end
+        @cells[index] = Cell.new(nil) if @cells[index].nil?
         return @cells[index]
       end
       raw(index) || Cell.new(nil)
@@ -95,11 +99,35 @@ module P
     end
 
     def set(index, value)
-      cell(index, true).set(value)
+      index = P.int(index)
+      index = size + index if index < 0
+      return nil if index < 0
+      while @cells.length <= index
+        @cells << Cell.new(nil)
+      end
+      @cells[index] = Cell.new(nil) if @cells[index].nil?
+      @cells[index].set(value)
+    end
+
+    def exists(index)
+      index = P.int(index)
+      index = size + index if index < 0
+      return false if index < 0 || index >= size
+      !@cells[index].nil?
+    end
+
+    def delete(index)
+      index = P.int(index)
+      index = size + index if index < 0
+      return nil if index < 0 || index >= size
+      c = @cells[index]
+      @cells[index] = nil
+      reset_iter
+      c ? c.get : nil
     end
 
     def push_cell(cell)
-      @cells << cell
+      @cells << (cell || Cell.new(nil))
       reset_iter
       self
     end
@@ -115,12 +143,14 @@ module P
 
     def pop_cell
       reset_iter
-      @cells.pop || Cell.new(nil)
+      c = @cells.pop
+      c || Cell.new(nil)
     end
 
     def shift_cell
       reset_iter
-      @cells.shift || Cell.new(nil)
+      c = @cells.shift
+      c || Cell.new(nil)
     end
 
     def unshift_cells(cells)
@@ -145,17 +175,17 @@ module P
     end
 
     def replace_cells(cells)
-      @cells = cells
+      @cells = cells.map { |c| c || Cell.new(nil) }
       reset_iter
       self
     end
 
     def values
-      @cells.map { |c| c.get }
+      @cells.map { |c| c ? c.get : nil }
     end
 
     def each_cell
-      @cells.each { |c| yield c }
+      @cells.each { |c| yield(c || Cell.new(nil)) }
     end
 
     def reset_iter
@@ -172,9 +202,9 @@ module P
         reset_iter
         return []
       end
-      cell = @iter_keys[@iter_index]
+      c = @iter_keys[@iter_index]
       @iter_index += 1
-      [@iter_index - 1, cell.get]
+      [@iter_index - 1, c ? c.get : nil]
     end
   end
 
@@ -1163,12 +1193,20 @@ module P
     pair.empty? ? nil : pair[0]
   end
 
-  def self.exists(hv, key)
-    as_hv(hv).exists(key) ? 1 : ""
+  def self.exists(container, key)
+    if container.is_a?(AV)
+      container.exists(int(key)) ? 1 : ""
+    else
+      as_hv(container).exists(key) ? 1 : ""
+    end
   end
 
-  def self.delete(hv, key)
-    as_hv(hv).delete(key)
+  def self.delete(container, key)
+    if container.is_a?(AV)
+      container.delete(int(key))
+    else
+      as_hv(container).delete(key)
+    end
   end
 
   def self.push(av, *values)

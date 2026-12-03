@@ -1302,6 +1302,23 @@ func parseStringParts(raw string, quote byte, interpolate bool) []StringPart {
 						j = end
 					}
 				}
+				for j+2 < len(raw) && raw[j] == '-' && raw[j+1] == '>' && (raw[j+2] == '{' || raw[j+2] == '[') {
+					open := raw[j+2]
+					close := byte('}')
+					if open == '[' {
+						close = ']'
+					}
+					if key, end, ok := parseInterpolationKey(raw, j+3, close); ok {
+						if open == '{' {
+							expr = &HashIndexExpr{node: node{}, Base: expr, Key: key}
+						} else {
+							expr = &IndexExpr{node: node{}, Base: expr, Index: key}
+						}
+						j = end
+						continue
+					}
+					break
+				}
 				parts = append(parts, StringPart{Expr: expr})
 				i = j
 				continue

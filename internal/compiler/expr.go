@@ -1231,6 +1231,13 @@ func (c *Compiler) compileCall(s *scope, e *syntax.CallExpr, ctx exprContext, ds
 				c.emitModuleCall(s, name, []int{hv, key}, dst)
 				return
 			}
+			if idx, ok := e.Args[0].(*syntax.IndexExpr); ok {
+				av, key := s.alloc(1), s.alloc(1)
+				c.compileArrayBase(s, idx.Base, av)
+				c.compileExpr(s, idx.Index, contextScalar, key)
+				c.emitModuleCall(s, name, []int{av, key}, dst)
+				return
+			}
 		}
 		if len(e.Args) != 2 {
 			c.failNode(e, "%s expects a container and key", name)
