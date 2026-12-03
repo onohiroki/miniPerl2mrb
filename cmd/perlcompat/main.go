@@ -396,6 +396,11 @@ func runCommand(ctx context.Context, tc testCase, exe string, extra []string) (s
 		"LC_ALL=C",
 		"PERL_HASH_SEED=0",
 	)
+	if stdin, readErr := os.ReadFile(filepath.Join(tc.dir, "stdin.txt")); readErr == nil {
+		cmd.Stdin = bytes.NewReader(stdin)
+	} else if !os.IsNotExist(readErr) {
+		return nil, nil, 0, readErr
+	}
 	var outBuf, errBuf bytes.Buffer
 	cmd.Stdout = &outBuf
 	cmd.Stderr = &errBuf
