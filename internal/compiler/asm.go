@@ -63,7 +63,14 @@ func (a *assembler) jmpIf(op bytecode.Opcode, reg int, l label) {
 	}
 	start := len(a.code)
 	a.emit(op, uint32(reg), 0)
-	a.fixups = append(a.fixups, fixup{pos: start + 2, base: start + 4, label: l})
+	off := 0
+	if start < len(a.code) {
+		switch bytecode.Opcode(a.code[start]) {
+		case bytecode.OpEXT1, bytecode.OpEXT3:
+			off = 2
+		}
+	}
+	a.fixups = append(a.fixups, fixup{pos: start + 2 + off, base: start + 4 + off, label: l})
 }
 
 func (a *assembler) jmpOp(op bytecode.Opcode, l label) {
