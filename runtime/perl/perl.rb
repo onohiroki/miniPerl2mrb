@@ -387,6 +387,21 @@ module P
     (@subs ||= {})[str(pkg) + "::" + str(name)] = "__perl_" + safe_name(str(pkg) + "::" + str(name))
   end
 
+  def self.push_sub(sub)
+    (@sub_stack ||= []) << sub
+    sub
+  end
+
+  def self.pop_sub
+    (@sub_stack ||= []).pop
+    nil
+  end
+
+  def self.current_sub
+    stack = (@sub_stack ||= [])
+    stack.empty? ? nil : stack[-1]
+  end
+
   def self.set_isa(klass, list)
     av = as_av(list)
     (@isa ||= {})[str(klass)] = av.values.map { |value| str(value) }
@@ -422,9 +437,14 @@ module P
 
   def self.call(code, args, want)
     if code.is_a?(Sub)
-      code.call(args, want)
+      return code.call(args, want)
     elsif code.is_a?(Proc)
-      code.call(args, want)
+      push_sub(code)
+      begin
+        return code.call(args, want)
+      ensure
+        pop_sub
+      end
     else
       raise Die, "Not a CODE reference"
     end
@@ -738,6 +758,90 @@ module P
   end
   def self.time
     Time.now.to_i
+  end
+
+  def self._utc_parts(epoch)
+    t = epoch.to_i
+    days = t / 86400
+    rem = t % 86400
+    rem += 86400 if rem < 0
+    sec = rem % 60
+    rem /= 60
+    min = rem % 60
+    hour = rem / 60
+    # civil date from days since 1970-01-01 (algorithm by Howard Hinnant)
+    z = days + 719468
+    era = (z >= 0 ? z : z - 146096) / 146097
+    doe = z - era * 146097
+    yoe = (doe - doe/1460 + doe/36524 - doe/146096) / 365
+    y = yoe + era * 400
+    doy = doe - (365*yoe + yoe/4 - yoe/100)
+    mp = (5*doy + 2) / 153
+    d = doy - (153*mp + 2)/5 + 1
+    m = mp + (mp < 10 ? 3 : -9)
+    y += 1 if m <= 2
+    wday = (days + 4) % 7
+    wday += 7 if wday < 0
+    is_leap = (y % 4 == 0 && (y % 100 != 0 || y % 400 == 0))
+    yday = (doy + 59 + (is_leap ? 1 : 0)) % (365 + (is_leap ? 1 : 0))
+    [sec, min, hour, d, m - 1, y - 1900, wday, yday, 0]
+  end
+
+  def self._time_parts(t, utc)
+    if utc
+      epoch = t.nil? ? Time.now.to_i : num(t).to_i
+      return _utc_parts(epoch)
+    end
+    tm = t.nil? ? Time.now : Time.at(num(t))
+    sec = tm.respond_to?(:sec) ? tm.sec : 0
+    min = tm.respond_to?(:min) ? tm.min : 0
+    hour = tm.respond_to?(:hour) ? tm.hour : 0
+    mday = tm.respond_to?(:mday) ? tm.mday : (tm.respond_to?(:day) ? tm.day : 1)
+    mon = tm.respond_to?(:mon) ? tm.mon - 1 : (tm.respond_to?(:month) ? tm.month - 1 : 0)
+    year = tm.respond_to?(:year) ? tm.year - 1900 : 70
+    wday = tm.respond_to?(:wday) ? tm.wday : 0
+    yday = tm.respond_to?(:yday) ? tm.yday - 1 : 0
+    isdst = tm.respond_to?(:isdst) ? (tm.isdst ? 1 : 0) : 0
+    [sec, min, hour, mday, mon, year, wday, yday, isdst]
+  end
+
+  def self._fmt_time(tm)
+    if tm.respond_to?(:strftime)
+      tm.strftime("%a %b %e %H:%M:%S %Y")
+    else
+      tm.to_s
+    end
+  end
+
+  def self.localtime(*args)
+    t = args[0]
+    want = args.length > 1 ? args[1] : 1
+    parts = _time_parts(t, false)
+    if int(want) == 2
+      AV.new(parts)
+    else
+      tm = t.nil? ? Time.now : Time.at(num(t))
+      _fmt_time(tm)
+    end
+  end
+
+  def self._fmt_parts(parts)
+    wdays = %w[Sun Mon Tue Wed Thu Fri Sat]
+    mons = %w[Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec]
+    sec, min, hour, mday, mon, year, wday, _yday, _isdst = parts
+    y = year + 1900
+    sprintf("%s %s %2d %02d:%02d:%02d %d", wdays[wday % 7], mons[mon % 12], mday, hour, min, sec, y)
+  end
+
+  def self.gmtime(*args)
+    t = args[0]
+    want = args.length > 1 ? args[1] : 1
+    parts = _time_parts(t, true)
+    if int(want) == 2
+      AV.new(parts)
+    else
+      _fmt_parts(parts)
+    end
   end
   def self.quotemeta(value)
     str(value).gsub(/([.^$*+?{}[\]\\|()])/, '\\\\\1')

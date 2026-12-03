@@ -36,6 +36,9 @@ func (c *Compiler) compileExpr(s *scope, e syntax.Expr, ctx exprContext, dst int
 		if _, isSub := c.resolveSub(s, call.Name); isSub {
 			wrap = false
 		}
+		if call.Name == "localtime" || call.Name == "gmtime" {
+			wrap = false
+		}
 	}
 	if ctx == contextList && wrap {
 		value := s.alloc(1)
@@ -1117,6 +1120,10 @@ func (c *Compiler) compileCall(s *scope, e *syntax.CallExpr, ctx exprContext, ds
 		c.compileInteger(s, dst, int64(e.Pos().Line))
 		return
 	}
+	if name == "__SUB__" {
+		c.emitModuleCall(s, "current_sub", nil, dst)
+		return
+	}
 	if name == "wantarray" {
 		if s.wantSlot < 0 {
 			s.emit(bytecode.OpLOADNIL, uint32(dst))
@@ -1222,6 +1229,24 @@ func (c *Compiler) compileCall(s *scope, e *syntax.CallExpr, ctx exprContext, ds
 		} else {
 			c.emitModuleCall(s, "each", []int{hv}, dst)
 		}
+	case "localtime", "gmtime":
+		if len(e.Args) > 1 {
+			c.failNode(e, "%s expects zero or one argument", name)
+			return
+		}
+		tv := s.alloc(1)
+		if len(e.Args) == 1 {
+			c.compileExpr(s, e.Args[0], contextScalar, tv)
+		} else {
+			s.emit(bytecode.OpLOADNIL, uint32(tv))
+		}
+		want := s.alloc(1)
+		if ctx == contextList {
+			c.compileInteger(s, want, 2)
+		} else {
+			c.compileInteger(s, want, 1)
+		}
+		c.emitModuleCall(s, name, []int{tv, want}, dst)
 	case "exists", "delete":
 		if len(e.Args) == 1 {
 			if idx, ok := e.Args[0].(*syntax.HashIndexExpr); ok {
@@ -1393,8 +1418,8 @@ func (c *Compiler) compileCall(s *scope, e *syntax.CallExpr, ctx exprContext, ds
 }
 
 func (c *Compiler) compileMapGrep(s *scope, e *syntax.CallExpr, ctx exprContext, dst int) {
-	if len(e.Args) != 1 {
-		c.failNode(e, "%s block form expects one list", e.Name)
+	if len(e.Args) == 0 {
+		c.failNode(e, "%s block form expects a list", e.Name)
 		return
 	}
 	loopN, loopSP := s.nlocals, s.sp
@@ -1406,7 +1431,11 @@ func (c *Compiler) compileMapGrep(s *scope, e *syntax.CallExpr, ctx exprContext,
 		return
 	}
 	input := s.alloc(1)
-	c.compileExpr(s, e.Args[0], contextList, input)
+	if len(e.Args) == 1 {
+		c.compileExpr(s, e.Args[0], contextList, input)
+	} else {
+		c.compileArgsList(s, e.Args, input)
+	}
 	result := s.alloc(1)
 	c.emitNewAV(s, result)
 	index := s.alloc(1)
@@ -1458,12 +1487,16 @@ func (c *Compiler) compileMapGrep(s *scope, e *syntax.CallExpr, ctx exprContext,
 }
 
 func (c *Compiler) compileSortBlock(s *scope, e *syntax.CallExpr, dst int) {
-	if len(e.Args) != 1 {
-		c.failNode(e, "sort block form expects one list")
+	if len(e.Args) == 0 {
+		c.failNode(e, "sort block form expects a list")
 		return
 	}
 	input := s.alloc(1)
-	c.compileExpr(s, e.Args[0], contextList, input)
+	if len(e.Args) == 1 {
+		c.compileExpr(s, e.Args[0], contextList, input)
+	} else {
+		c.compileArgsList(s, e.Args, input)
+	}
 
 	child := newScope(c)
 	child.nlocals = 3
@@ -1491,7 +1524,7 @@ func isKnownScalarBuiltin(name string) bool {
 	switch name {
 	case "defined", "ref", "length", "substr", "index", "rindex", "lc", "uc", "lcfirst", "ucfirst",
 		"chr", "ord", "hex", "oct", "quotemeta", "abs", "int", "sqrt", "sin", "cos", "atan2", "log", "exp",
-		"rand", "srand", "time":
+		"rand", "srand", "time", "localtime", "gmtime":
 		return true
 	}
 	return false

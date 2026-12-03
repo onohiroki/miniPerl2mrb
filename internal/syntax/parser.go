@@ -1003,6 +1003,9 @@ func (p *parser) parsePrimary() Expr {
 		case "__LINE__":
 			p.next()
 			return &CallExpr{node: node{t.Pos}, Name: "__LINE__"}
+		case "__SUB__":
+			p.next()
+			return &CallExpr{node: node{t.Pos}, Name: "__SUB__"}
 		case "sub":
 			p.next()
 			if p.cur().Kind != LBrace {
@@ -1148,7 +1151,7 @@ func isBuiltin(name string) bool {
 	case "print", "say", "printf", "sprintf", "join", "split", "push", "pop", "shift", "unshift", "splice",
 		"reverse", "sort", "map", "grep", "scalar", "defined", "undef", "ref", "length", "substr", "index", "rindex",
 		"chomp", "chop", "lc", "uc", "lcfirst", "ucfirst", "chr", "ord", "hex", "oct", "quotemeta",
-		"abs", "int", "sqrt", "sin", "cos", "atan2", "log", "exp", "rand", "srand", "time", "keys", "values", "each", "exists",
+		"abs", "int", "sqrt", "sin", "cos", "atan2", "log", "exp", "rand", "srand", "time", "localtime", "gmtime", "keys", "values", "each", "exists",
 		"delete", "die", "warn", "exit", "bless", "wantarray", "require":
 		return true
 	}
@@ -1219,7 +1222,7 @@ func (p *parser) parseBuiltinCall(pos Pos, name string) Expr {
 func isUnaryBuiltin(name string) bool {
 	switch name {
 	case "scalar", "defined", "undef", "ref", "length", "lc", "uc", "lcfirst", "ucfirst", "chr", "ord", "hex", "oct",
-		"quotemeta", "abs", "int", "sqrt", "sin", "cos", "log", "exp", "rand", "srand", "time", "keys", "values", "each", "exists", "delete", "chomp", "chop":
+		"quotemeta", "abs", "int", "sqrt", "sin", "cos", "log", "exp", "rand", "srand", "time", "localtime", "gmtime", "keys", "values", "each", "exists", "delete", "chomp", "chop":
 		return true
 	}
 	return false

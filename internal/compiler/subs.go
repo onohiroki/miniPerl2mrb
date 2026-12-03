@@ -112,8 +112,16 @@ func (c *Compiler) compileSubDefinition(parent *scope, sub *syntax.SubStmt) {
 	child := newSubScope(c, nil, sub.Package, false)
 	child.localScopes[0]["@::_"] = 1
 	child.emit(bytecode.OpENTER, uint32(2)<<18)
+	mname := subMethodName(sub.Package + "::" + sub.Name)
+	subName := child.alloc(1)
+	c.compileStringLiteral(child, subName, mname)
+	subRef := child.alloc(1)
+	c.emitModuleCall(child, "named_sub", []int{subName}, subRef)
+	push := child.alloc(1)
+	c.emitModuleCall(child, "push_sub", []int{subRef}, push)
 	result := child.alloc(1)
 	c.compileBodyValue(child, sub.Body, contextList, result)
+	c.emitModuleCall(child, "pop_sub", nil, push)
 	copy := child.alloc(1)
 	c.emitModuleCall(child, "av_copy_values", []int{result}, copy)
 	child.emit(bytecode.OpRETURN, uint32(copy))
@@ -129,7 +137,7 @@ func (c *Compiler) compileSubDefinition(parent *scope, sub *syntax.SubStmt) {
 	c.compileStringLiteral(parent, name, sub.Name)
 	c.emitModuleCall(parent, "register_sub", []int{pkg, name}, pkg)
 	base := parent.alloc(1)
-	parent.emit(bytecode.OpTDEF, uint32(base), parent.sym(subMethodName(sub.Package+"::"+sub.Name)), uint32(index))
+	parent.emit(bytecode.OpTDEF, uint32(base), parent.sym(mname), uint32(index))
 }
 
 func (c *Compiler) compileUserCall(s *scope, e *syntax.CallExpr, full string, ctx exprContext, dst int) {
@@ -188,6 +196,8 @@ func (c *Compiler) compileReturn(s *scope, st *syntax.ReturnStmt) {
 	} else {
 		c.compileExpr(s, st.Value, contextList, value)
 	}
+	pop := s.alloc(1)
+	c.emitModuleCall(s, "pop_sub", nil, pop)
 	copy := s.alloc(1)
 	c.emitModuleCall(s, "av_copy_values", []int{value}, copy)
 	s.emit(bytecode.OpRETURN, uint32(copy))
