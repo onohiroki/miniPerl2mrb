@@ -178,10 +178,15 @@ func (l *lexer) scanSigil(start Pos) Token {
 	}
 
 	if sigil == '$' && l.peek(0) == '$' {
+		// $$name / $$1 / $${...} scalar deref; bare $$ is the PID special var.
+		if l.peek(1) == '{' || isIdentStart(l.peek(1)) || (l.peek(1) >= '0' && l.peek(1) <= '9') {
+			l.advance()
+			name := l.readQualifiedName()
+			text := "$$" + name
+			return Token{Kind: Var, Text: text, Pos: start, End: l.pos(), StringValue: text}
+		}
 		l.advance()
-		name := l.readQualifiedName()
-		text := "$$" + name
-		return Token{Kind: Var, Text: text, Pos: start, End: l.pos(), StringValue: text}
+		return Token{Kind: Var, Text: "$$", Pos: start, End: l.pos(), StringValue: "$$"}
 	}
 	if (sigil == '@' || sigil == '%') && l.peek(0) == '$' {
 		l.advance()
@@ -200,9 +205,21 @@ func (l *lexer) scanSigil(start Pos) Token {
 		return Token{Kind: Var, Text: text, Pos: start, End: l.pos(), StringValue: text}
 	}
 
-	if sigil == '$' && strings.ContainsRune("&'+@!?`~", rune(l.peek(0))) {
+	if sigil == '$' && strings.ContainsRune("&'+@!?`.~", rune(l.peek(0))) {
 		text += string(l.advance())
 		return Token{Kind: Var, Text: text, Pos: start, End: l.pos(), StringValue: text}
+	}
+	if sigil == '$' && l.peek(0) == '^' {
+		l.advance()
+		if l.off < len(l.src) {
+			ch := l.src[l.off]
+			if (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch == '_' {
+				text += "^" + string(l.advance())
+				return Token{Kind: Var, Text: text, Pos: start, End: l.pos(), StringValue: text}
+			}
+		}
+		l.fail(start, "invalid '$' variable")
+		return Token{Kind: EOF, Pos: start, End: l.pos()}
 	}
 	if sigil == '@' && (l.peek(0) == '-' || l.peek(0) == '+') {
 		text += string(l.advance())

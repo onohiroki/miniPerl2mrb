@@ -1259,6 +1259,29 @@ module P
     @perl_err = str(value)
   end
 
+  def self.os_error
+    @os_error.nil? ? "" : @os_error
+  end
+
+  def self.set_os_error(value)
+    @os_error = str(value)
+  end
+
+  def self.os_name
+    if Object.const_defined?(:RUBY_PLATFORM)
+      RUBY_PLATFORM.to_s
+    else
+      "unknown"
+    end
+  end
+
+  def self.pid
+    v = $$
+    v.nil? ? 0 : v
+  rescue
+    0
+  end
+
   def self.err_cell
     @err_cell ||= ErrCell.new
   end

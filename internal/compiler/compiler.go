@@ -132,6 +132,9 @@ func (c *Compiler) initSpecials(s *scope) {
 			return
 		}
 		c.emitNewCell(s, slot, -1)
+		gv := globalName(s.key(v))
+		c.fileGlobals[s.key(v)] = gv
+		s.emit(bytecode.OpSETGV, uint32(slot), s.sym(gv))
 	}
 	v := &syntax.VarExpr{Sigil: '@', Name: "_"}
 	slot, err := s.defineLocal(s.key(v), "@_")
@@ -149,8 +152,31 @@ func (c *Compiler) initSpecials(s *scope) {
 	}
 	s.emit(bytecode.OpGETCONST, uint32(argvSlot), s.sym("ARGV"))
 	c.emitModuleCall(s, "new_av", []int{argvSlot}, argvSlot)
+	argvGV := globalName(s.key(argv))
+	c.fileGlobals[s.key(argv)] = argvGV
+	s.emit(bytecode.OpSETGV, uint32(argvSlot), s.sym(argvGV))
 	tmp := s.alloc(1)
 	c.emitModuleCall(s, "set_argv", []int{argvSlot}, tmp)
+
+	for _, sv := range []struct {
+		sigil byte
+		name  string
+	}{{'%', "ENV"}, {'@', "INC"}, {'%', "INC"}} {
+		svExpr := &syntax.VarExpr{Sigil: sv.sigil, Name: sv.name}
+		svSlot, err := s.defineLocal(s.key(svExpr), string(sv.sigil)+sv.name)
+		if err != nil {
+			c.errorAt(syntax.Pos{}, "%v", err)
+			return
+		}
+		if sv.sigil == '@' {
+			c.emitNewAV(s, svSlot)
+		} else {
+			c.emitNewHV(s, svSlot)
+		}
+		svGV := globalName(s.key(svExpr))
+		c.fileGlobals[s.key(svExpr)] = svGV
+		s.emit(bytecode.OpSETGV, uint32(svSlot), s.sym(svGV))
+	}
 }
 
 func (c *Compiler) addLibPath(p string) {
@@ -219,8 +245,10 @@ func (c *Compiler) loadFile(s *scope, path string, moduleName string, node synta
 		c.loaded[moduleName] = true
 	}
 	c.loaded[key] = true
-	prevOrder := len(c.subOrder)
+	savedFile := c.file
 	savedPkg := s.packageName
+	c.file = path
+	prevOrder := len(c.subOrder)
 	c.collectProgram(program.Body, "main", false)
 	for _, name := range c.subOrder[prevOrder:] {
 		if c.compiledSubs[name] {
@@ -230,6 +258,7 @@ func (c *Compiler) loadFile(s *scope, path string, moduleName string, node synta
 		c.compiledSubs[name] = true
 		if c.err != nil {
 			s.packageName = savedPkg
+			c.file = savedFile
 			return c.err
 		}
 	}
@@ -242,6 +271,7 @@ func (c *Compiler) loadFile(s *scope, path string, moduleName string, node synta
 		c.compiledSubs[name] = true
 		if c.err != nil {
 			s.packageName = savedPkg
+			c.file = savedFile
 			return c.err
 		}
 	}
@@ -249,10 +279,12 @@ func (c *Compiler) loadFile(s *scope, path string, moduleName string, node synta
 		c.compileStmt(s, st)
 		if c.err != nil {
 			s.packageName = savedPkg
+			c.file = savedFile
 			return c.err
 		}
 	}
 	s.packageName = savedPkg
+	c.file = savedFile
 	return nil
 }
 

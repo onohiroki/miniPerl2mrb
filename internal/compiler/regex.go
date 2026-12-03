@@ -152,6 +152,12 @@ func (c *Compiler) compileRegexTarget(s *scope, target syntax.Expr, dst int) {
 			c.emitNewCell(s, dst, value)
 			return
 		}
+		if n.Sigil == '$' && n.Name == "$" && !n.Deref && n.Base == nil {
+			value := s.alloc(1)
+			c.emitModuleCall(s, "pid", nil, value)
+			c.emitNewCell(s, dst, value)
+			return
+		}
 		if n.Sigil == '$' {
 			c.compileVarContainer(s, n, dst)
 			return

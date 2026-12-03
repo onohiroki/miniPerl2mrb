@@ -322,6 +322,9 @@ func varFromToken(t Token) *VarExpr {
 	}
 	sigil := text[0]
 	name := text[1:]
+	if sigil == '$' && name == "$" {
+		return &VarExpr{node: node{t.Pos}, Sigil: '$', Name: "$"}
+	}
 	deref := false
 	if strings.HasPrefix(name, "$") {
 		deref = true
@@ -994,6 +997,12 @@ func (p *parser) parsePrimary() Expr {
 		case "__PACKAGE__":
 			p.next()
 			return &CallExpr{node: node{t.Pos}, Name: "__PACKAGE__"}
+		case "__FILE__":
+			p.next()
+			return &CallExpr{node: node{t.Pos}, Name: "__FILE__"}
+		case "__LINE__":
+			p.next()
+			return &CallExpr{node: node{t.Pos}, Name: "__LINE__"}
 		case "sub":
 			p.next()
 			if p.cur().Kind != LBrace {

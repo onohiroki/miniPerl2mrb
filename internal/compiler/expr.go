@@ -216,6 +216,66 @@ func (c *Compiler) compileVar(s *scope, v *syntax.VarExpr, ctx exprContext, dst 
 		}
 		return
 	}
+	if v.Sigil == '$' && v.Name == "$" {
+		value := s.alloc(1)
+		c.emitModuleCall(s, "pid", nil, value)
+		if ctx == contextList {
+			c.emitModuleCall(s, "list_from_value", []int{value}, dst)
+		} else {
+			s.emitMove(dst, value)
+		}
+		return
+	}
+	if v.Sigil == '$' && v.Name == "?" {
+		value := s.alloc(1)
+		c.compileInteger(s, value, 0)
+		if ctx == contextList {
+			c.emitModuleCall(s, "list_from_value", []int{value}, dst)
+		} else {
+			s.emitMove(dst, value)
+		}
+		return
+	}
+	if v.Sigil == '$' && v.Name == "." {
+		value := s.alloc(1)
+		c.compileInteger(s, value, 0)
+		if ctx == contextList {
+			c.emitModuleCall(s, "list_from_value", []int{value}, dst)
+		} else {
+			s.emitMove(dst, value)
+		}
+		return
+	}
+	if v.Sigil == '$' && v.Name == "!" {
+		value := s.alloc(1)
+		c.emitModuleCall(s, "os_error", nil, value)
+		if ctx == contextList {
+			c.emitModuleCall(s, "list_from_value", []int{value}, dst)
+		} else {
+			s.emitMove(dst, value)
+		}
+		return
+	}
+	if v.Sigil == '$' && v.Name == "^O" {
+		value := s.alloc(1)
+		c.emitModuleCall(s, "os_name", nil, value)
+		if ctx == contextList {
+			c.emitModuleCall(s, "list_from_value", []int{value}, dst)
+		} else {
+			s.emitMove(dst, value)
+		}
+		return
+	}
+	if v.Sigil == '$' && v.Name == "^X" {
+		value := s.alloc(1)
+		s.emit(bytecode.OpGETGV, uint32(value), s.sym("$0"))
+		if ctx == contextList {
+			c.emitModuleCall(s, "list_from_value", []int{value}, dst)
+		} else {
+			s.emitMove(dst, value)
+		}
+		return
+	}
 	if v.Sigil == '$' && v.Name == "@" {
 		value := s.alloc(1)
 		c.emitModuleCall(s, "get_err", nil, value)
@@ -1049,6 +1109,14 @@ func (c *Compiler) compileCall(s *scope, e *syntax.CallExpr, ctx exprContext, ds
 		c.compileStringLiteral(s, dst, s.packageName)
 		return
 	}
+	if name == "__FILE__" {
+		c.compileStringLiteral(s, dst, c.file)
+		return
+	}
+	if name == "__LINE__" {
+		c.compileInteger(s, dst, int64(e.Pos().Line))
+		return
+	}
 	if name == "wantarray" {
 		if s.wantSlot < 0 {
 			s.emit(bytecode.OpLOADNIL, uint32(dst))
@@ -1246,35 +1314,59 @@ func (c *Compiler) compileCall(s *scope, e *syntax.CallExpr, ctx exprContext, ds
 			c.emitModuleCall(s, "json_false", nil, dst)
 			return
 		case "JSON::PP::is_bool", "JSON::is_bool":
-			if len(args) != 1 { c.failNode(e, "%s expects one argument", name); return }
+			if len(args) != 1 {
+				c.failNode(e, "%s expects one argument", name)
+				return
+			}
 			c.emitModuleCall(s, "json_is_bool", args, dst)
 			return
 		case "JSON::PP::encode_json", "JSON::encode_json", "encode_json":
-			if len(args) != 1 { c.failNode(e, "%s expects one argument", name); return }
+			if len(args) != 1 {
+				c.failNode(e, "%s expects one argument", name)
+				return
+			}
 			c.emitModuleCall(s, "json_encode_json", args, dst)
 			return
 		case "JSON::PP::decode_json", "JSON::decode_json", "decode_json":
-			if len(args) != 1 { c.failNode(e, "%s expects one argument", name); return }
+			if len(args) != 1 {
+				c.failNode(e, "%s expects one argument", name)
+				return
+			}
 			c.emitModuleCall(s, "json_decode_json", args, dst)
 			return
 		case "YAML::Dump":
-			if len(args) != 1 { c.failNode(e, "YAML::Dump expects one argument"); return }
+			if len(args) != 1 {
+				c.failNode(e, "YAML::Dump expects one argument")
+				return
+			}
 			c.emitModuleCall(s, "yaml_dump", args, dst)
 			return
 		case "YAML::Load":
-			if len(args) != 1 { c.failNode(e, "YAML::Load expects one argument"); return }
+			if len(args) != 1 {
+				c.failNode(e, "YAML::Load expects one argument")
+				return
+			}
 			c.emitModuleCall(s, "yaml_load", args, dst)
 			return
 		case "File::Basename::basename":
-			if len(args) < 1 { c.failNode(e, "basename expects one argument"); return }
+			if len(args) < 1 {
+				c.failNode(e, "basename expects one argument")
+				return
+			}
 			c.emitModuleCall(s, "basename_fn", args, dst)
 			return
 		case "File::Basename::dirname":
-			if len(args) < 1 { c.failNode(e, "dirname expects one argument"); return }
+			if len(args) < 1 {
+				c.failNode(e, "dirname expects one argument")
+				return
+			}
 			c.emitModuleCall(s, "dirname_fn", args, dst)
 			return
 		case "Encode::encode_utf8":
-			if len(args) != 1 { c.failNode(e, "encode_utf8 expects one argument"); return }
+			if len(args) != 1 {
+				c.failNode(e, "encode_utf8 expects one argument")
+				return
+			}
 			c.emitModuleCall(s, "encode_utf8_fn", args, dst)
 			return
 		case "Getopt::Long::GetOptions":
@@ -1552,7 +1644,6 @@ func unsupportedFunction(name string) (string, bool) {
 	return "", false
 }
 
-
 func (c *Compiler) compileRequire(s *scope, e *syntax.CallExpr, dst int) {
 	if len(e.Args) != 1 {
 		c.failNode(e, "require expects one argument")
@@ -1736,7 +1827,7 @@ func isSafeDumperLiteral(s string) bool {
 				if i < len(s) {
 					i++
 				}
-				for i < len(s) && ((s[i] >= 'a' && s[i] <= 'z')) {
+				for i < len(s) && (s[i] >= 'a' && s[i] <= 'z') {
 					i++
 				}
 				continue
