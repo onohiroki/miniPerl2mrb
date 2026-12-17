@@ -1,9 +1,10 @@
 # miniPerl2mrb
 
-Perl 5 風のマクロ言語 **miniPerl** を mruby 4.0.0 のバイトコード（RITE 04.00）へ
+Perl 5 風のマクロ言語 **miniPerl** を mruby 4.1.1 のバイトコード（RITE 04.00）へ
 コンパイルする、純 Go のコンパイラプロジェクトです。実行系は
 [`go-mrbvm`](https://github.com/onohiroki/go-mrbvm)、バイトコード生成は
 [`go-mrbc/bytecode`](https://github.com/onohiroki/go-mrbc) を利用します。
+v0.3.0 では `go-mrbc` と `go-mrbvm` も同じ v0.3.0 を前提とします。
 
 miniPerl は Perl 5 の互換処理系ではありません。アプリケーションに組み込む
 マクロ言語として、Perl 5 の**データモデルと式言語**だけを残した閉じた言語です。

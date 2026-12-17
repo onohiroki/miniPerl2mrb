@@ -28,7 +28,7 @@ github.com/onohiroki/go-mrbc/bytecode
 perl2mrb / .mrb
     |
     +-- go-mrbvm（主系）
-    +-- mruby 4.0.0（参照系）
+    +-- mruby 4.1.1（参照系）
             +
         perllib.mrb（P ランタイムを埋め込み）
 ```

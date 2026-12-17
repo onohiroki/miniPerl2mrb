@@ -7,7 +7,7 @@
 
 Perl の正規表現はマクロ言語の核だが、実行系は 2 つある。
 
-- mruby 4.0 の `mruby-regexp`（Pike VM）
+- mruby 4.1 の `mruby-regexp`（Pike VM）
 - go-mrbvm の `regexp2`（.NET 風）
 
 両者の共通部分を契約にしないと、同じ `.mrb` が片方でだけ動く。

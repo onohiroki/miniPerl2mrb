@@ -3,8 +3,8 @@ module github.com/onohiroki/miniperl2mrb
 go 1.24
 
 require (
-	github.com/onohiroki/go-mrbc v0.1.1
-	github.com/onohiroki/go-mrbvm v0.2.0
+	github.com/onohiroki/go-mrbc v0.3.0
+	github.com/onohiroki/go-mrbvm v0.3.0
 )
 
 require (

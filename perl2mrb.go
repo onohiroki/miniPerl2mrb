@@ -1,4 +1,4 @@
-// Package perl2mrb compiles miniPerl source to mruby 4.0.0 bytecode.
+// Package perl2mrb compiles miniPerl source to mruby 4.1.1 bytecode.
 package perl2mrb
 
 import (
@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	Version = "0.1.0-dev"
-	Target  = "mruby 4.0.0 / RITE 04.00"
+	Version = "0.3.0"
+	Target  = "mruby 4.1.1 / RITE 04.00"
 	Grammar = "miniPerl 0.1"
 )
 
