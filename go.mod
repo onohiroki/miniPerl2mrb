@@ -12,5 +12,3 @@ require (
 	github.com/dlclark/regexp2 v1.11.5 // indirect
 	github.com/tetratelabs/wazero v1.9.0 // indirect
 )
-
-replace github.com/onohiroki/go-mrbc => ../go-mrbc
