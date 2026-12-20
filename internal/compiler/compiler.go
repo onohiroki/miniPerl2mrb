@@ -59,10 +59,9 @@ func Compile(ctx context.Context, program *syntax.Program, file string, opts Opt
 	}
 	baseDir := "."
 	if file != "" {
-		if abs, err := filepath.Abs(file); err == nil {
-			baseDir = filepath.Dir(abs)
-		} else {
-			baseDir = filepath.Dir(file)
+		dir := filepath.Dir(file)
+		if dir != "" {
+			baseDir = dir
 		}
 	}
 	c := &Compiler{
