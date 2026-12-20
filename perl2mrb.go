@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	Version = "0.3.0"
+	Version = "0.3.2"
 	Target  = "mruby 4.1.1 / RITE 04.00"
 	Grammar = "miniPerl 0.1"
 )

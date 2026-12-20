@@ -172,7 +172,7 @@ RITE 出力はヘッダコンパイラ名 `PERL`、バージョンフィール�
 rite-meta/1
 language=perl
 compiler=miniperl2mrb
-compiler_version=0.3.0
+compiler_version=0.3.2
 requires=perllib
 embedded=perllib
 ```
