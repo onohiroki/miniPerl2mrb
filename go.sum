@@ -6,5 +6,7 @@ github.com/onohiroki/go-mrbc v0.3.2 h1:Qr1kSXTL+HeSAfmDrPEfaAFBfY+YK/dJtQom6KaQE
 github.com/onohiroki/go-mrbc v0.3.2/go.mod h1:jHz+QIsu7byWf77avDuA9DbZvHsflRgRxlgM87SY7pA=
 github.com/onohiroki/go-mrbvm v0.3.0 h1:tQSoFgh5SJ+8IZoeiK3g5vCD+xrp4GBf/hMdR5wuVCQ=
 github.com/onohiroki/go-mrbvm v0.3.0/go.mod h1:sDX9rLlicQw8q0RLztcOHkPJaWaEF6WGHazdqIVsTLg=
+github.com/onohiroki/go-mrbvm v0.3.2-0.20261220132640-8fe45affc0a5 h1:LJ6bYDpgbuMkrYm+jg1SuqdcnHNJGTXovGGptUiaHu0=
+github.com/onohiroki/go-mrbvm v0.3.2-0.20261220132640-8fe45affc0a5/go.mod h1:sDX9rLlicQw8q0RLztcOHkPJaWaEF6WGHazdqIVsTLg=
 github.com/tetratelabs/wazero v1.9.0 h1:IcZ56OuxrtaEz8UYNRHBrUa9bYeX9oVY93KspZZBf/I=
 github.com/tetratelabs/wazero v1.9.0/go.mod h1:TSbcXCfFP0L2FGkRPxHphadXPjo1T6W+CseNNY7EkjM=

@@ -17,6 +17,7 @@ import (
 type Options struct {
 	DebugInfo   bool
 	Runtime     []byte
+	RuntimeIrep *bytecode.Irep
 	ModulePaths []string
 	Env         map[string]string
 }
@@ -87,11 +88,15 @@ func Compile(ctx context.Context, program *syntax.Program, file string, opts Opt
 	c.collectProgram(program.Body, "main", true)
 	top := newScope(c)
 
-	if len(opts.Runtime) > 0 {
-		runtimeIrep, err := bytecode.ReadBinary(opts.Runtime)
+	runtimeIrep := opts.RuntimeIrep
+	if runtimeIrep == nil && len(opts.Runtime) > 0 {
+		var err error
+		runtimeIrep, err = bytecode.ReadBinary(opts.Runtime)
 		if err != nil {
 			return nil, fmt.Errorf("%s: invalid runtime bytecode: %w", file, err)
 		}
+	}
+	if runtimeIrep != nil {
 		index := top.irep.AddChild(runtimeIrep)
 		base := top.alloc(1)
 		top.emit(bytecode.OpGETCONST, uint32(base), top.sym("Object"))

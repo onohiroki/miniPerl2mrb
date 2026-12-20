@@ -84,15 +84,15 @@ func run(args []string) int {
 			return 1
 		}
 	}
-	data, err := perl2mrb.DumpBinary(irep, perl2mrb.DumpOptions{
-		DebugInfo:       *debug,
-		RuntimeEmbedded: true,
-	})
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "miniperl: %v\n", err)
-		return 1
-	}
 	if *output != "" {
+		data, err := perl2mrb.DumpBinary(irep, perl2mrb.DumpOptions{
+			DebugInfo:       *debug,
+			RuntimeEmbedded: true,
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "miniperl: %v\n", err)
+			return 1
+		}
 		if err := os.WriteFile(*output, data, 0o644); err != nil {
 			fmt.Fprintf(os.Stderr, "miniperl: %v\n", err)
 			return 1
@@ -117,7 +117,7 @@ func run(args []string) int {
 		values[i] = mrbvm.StringValue(arg)
 	}
 	state.DefineConst(nil, "ARGV", mrbvm.ArrayValue(values))
-	if _, err := state.Run(ctx, data); err != nil {
+	if _, err := state.Execute(ctx, irep); err != nil {
 		if code, ok := exitCode(err); ok {
 			return code
 		}

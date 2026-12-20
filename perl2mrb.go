@@ -5,6 +5,7 @@ import (
 	"context"
 	_ "embed"
 	"fmt"
+	"sync"
 
 	"github.com/onohiroki/go-mrbc/bytecode"
 	"github.com/onohiroki/miniperl2mrb/internal/compiler"
@@ -19,6 +20,25 @@ const (
 
 //go:embed runtime/perl/perllib.mrb
 var embeddedRuntime []byte
+
+var (
+	embeddedRuntimeOnce sync.Once
+	embeddedRuntimeIrep *bytecode.Irep
+	embeddedRuntimeErr  error
+)
+
+func runtimeIrep(runtime []byte) (*bytecode.Irep, error) {
+	if len(runtime) == 0 || &runtime[0] == &embeddedRuntime[0] {
+		embeddedRuntimeOnce.Do(func() {
+			embeddedRuntimeIrep, embeddedRuntimeErr = bytecode.ReadBinary(embeddedRuntime)
+		})
+		if embeddedRuntimeErr != nil {
+			return nil, embeddedRuntimeErr
+		}
+		return embeddedRuntimeIrep, nil
+	}
+	return bytecode.ReadBinary(runtime)
+}
 
 type Options struct {
 	FilePath    string
@@ -45,9 +65,13 @@ func Compile(ctx context.Context, src []byte, opts Options) (*bytecode.Irep, err
 	if len(runtime) == 0 {
 		runtime = embeddedRuntime
 	}
+	rt, err := runtimeIrep(runtime)
+	if err != nil {
+		return nil, fmt.Errorf("%s: invalid runtime bytecode: %w", opts.FilePath, err)
+	}
 	irep, err := compiler.Compile(ctx, program, opts.FilePath, compiler.Options{
 		DebugInfo:   opts.DebugInfo,
-		Runtime:     runtime,
+		RuntimeIrep: rt,
 		ModulePaths: opts.ModulePaths,
 		Env:         opts.Env,
 	})
