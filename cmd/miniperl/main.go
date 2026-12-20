@@ -84,7 +84,10 @@ func run(args []string) int {
 			return 1
 		}
 	}
-	data, err := bytecode.DumpBinary(irep)
+	data, err := perl2mrb.DumpBinary(irep, perl2mrb.DumpOptions{
+		DebugInfo:       *debug,
+		RuntimeEmbedded: true,
+	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "miniperl: %v\n", err)
 		return 1

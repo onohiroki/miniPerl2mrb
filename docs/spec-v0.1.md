@@ -762,6 +762,10 @@ decode:
 - コンパイラは純 Go。`go-mrbc/bytecode` で RITE 04.00 を生成する。
 - ランタイム `perllib.mrb` をコンパイル時に埋め込む。
 - 実行は go-mrbvm（主系）と mruby 4.1.1（参照系）。
+- 出力末尾に `META` セクション（`IREP → DBG → LVAR → META → END`）を持ち、
+  ヘッダコンパイラ名は `PERL`、バージョンフィールドは `0000`。payload は
+  `rite-meta/1` で `language=perl`、`compiler=miniperl2mrb`、
+  `compiler_version`、`requires=perllib`、`embedded=perllib` を記録する。
 - ホストは `JSON` でデータを渡す。ファイル I/O はホスト関数で提供する（v0.2）。
 - サンドボックス: 命令数、時間、深さ、出力、メモリ、配列/ハッシュ/文字列サイズ。
 - 決定性: ハッシュは挿入順、`Dumper` はキーソート、時刻・乱数はホスト提供。

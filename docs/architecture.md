@@ -164,6 +164,24 @@ v0.1 にはない。
 - ファイル I/O が必要になったら、ホスト関数として v0.2 で追加する。
 - サンドボックス: 命令数、時間、深さ、出力、メモリ、コンテナサイズ。
 
+RITE 出力はヘッダコンパイラ名 `PERL`、バージョンフィールド `0000` を持ち、
+`META` セクション（`IREP → DBG → LVAR → META → END`）に共有の
+`rite-meta/1` payload を記録する。
+
+```text
+rite-meta/1
+language=perl
+compiler=miniperl2mrb
+compiler_version=0.3.0
+requires=perllib
+embedded=perllib
+```
+
+`perl2mrb.CompileBytes` / `perl2mrb.DumpBinary` がこれらを付与し、
+`perl2mrb.ReadMetadata` で irep をデコードせず読み取れる。
+`perllib.mrb` 自体は go-mrbc で生成する内部ランタイム成果物であり、
+miniPerl プログラムの出力は `PERL` メタデータを持つ。
+
 ## 13. 依存
 
 ```text

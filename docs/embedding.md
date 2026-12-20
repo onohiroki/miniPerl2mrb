@@ -35,6 +35,42 @@ print JSON::PP->new->canonical->encode($result), "\n";
 - 出力は標準出力・標準エラー出力。
 - ファイルやネットワークはホスト関数（v0.2）。
 
+## 2.1 バイトコードメタデータ
+
+`perl2mrb.CompileBytes` と `perl2mrb.DumpBinary` は RITE 04.00 のヘッダ
+コンパイラ名に `PERL`、バージョンフィールドに `0000` を書き込み、`META`
+セクションに共有の `rite-meta/1` メタデータを記録する。`META` は
+`IREP`/`DBG`/`LVAR` の後、`END` の直前に置かれる。
+
+```text
+rite-meta/1
+language=perl
+compiler=miniperl2mrb
+compiler_version=0.3.0
+requires=perllib
+embedded=perllib
+```
+
+- `requires=perllib` は実行に `perllib` ランタイムが必要であることを示す。
+- `embedded=perllib` はランタイムを同じバイトコードに同梱していることを示す。
+- `module` は現状出力しない（`-m` によるプリコンパイルドモジュールは未実装）。
+
+ホストは irep をデコード・実行する前にメタデータを確認できる:
+
+```go
+meta, found, err := perl2mrb.ReadMetadata(data)
+if err != nil {
+    return err
+}
+if found && meta.RequiresRuntime(perl2mrb.RuntimePerllib) && !meta.EmbedsRuntime(perl2mrb.RuntimePerllib) {
+    // ホスト側の perllib.mrb を先にロードする
+}
+```
+
+`perl2mrb.Compile` は従来どおり `*bytecode.Irep` を返す。ヘッダと META を
+付けてシリアライズする場合は `perl2mrb.DumpBinary` を使う。低レベルの
+`bytecode.DumpBinary` は参照互換のため `HSMK`・META なしである。
+
 ## 3. Data::Dumper と JSON
 
 - 新規データは JSON を推奨。

@@ -36,6 +36,29 @@ miniPerl は Perl 5 の互換処理系ではありません。アプリケーシ
 - **外部モジュールは実装しない**。テストでは `testdata/stublib/` のスタブで
   置き換える。
 
+## バイトコードメタデータ
+
+`perl2mrb.CompileBytes` と `cmd/miniperl` が書き出す RITE バイトコードは、
+ヘッダのコンパイラ名に `PERL`、バージョンフィールドに `0000` を設定し、
+`IREP → DBG → LVAR → META → END` の順で `META` セクションを付けます。
+META の payload は共有の `rite-meta/1` 形式です。
+
+```text
+rite-meta/1
+language=perl
+compiler=miniperl2mrb
+compiler_version=0.3.0
+requires=perllib
+embedded=perllib
+```
+
+- `requires=perllib` はランタイムが必要であることを示します。
+- `embedded=perllib` はランタイムを同じ `.mrb` に埋め込んでいることを示します（現状は常に埋め込み）。
+- `module=NAME` は将来 `-m` によるプリコンパイルドモジュール出力を追加したときに付与します。
+
+`perl2mrb.ReadMetadata(data)` で実行前に META を読み取れます。低レベルの
+`bytecode.DumpBinary` は互換性のため `HSMK`・META なしのままです。
+
 ## テストの実行
 
 ```sh

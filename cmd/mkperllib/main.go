@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/onohiroki/go-mrbc/bytecode"
 	"github.com/onohiroki/go-mrbc/mrbc"
 )
 
@@ -25,7 +24,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	data, err := bytecode.DumpBinary(irep)
+	data, err := mrbc.Dump(irep)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
