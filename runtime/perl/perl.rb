@@ -16,6 +16,139 @@ module P
       @value = value
       @pos = 0
     end
+
+    def post_inc
+      old = @value
+      @value = (old.is_a?(Integer) || old.is_a?(Float)) ? old + 1 : P.add(old, 1)
+      @pos = 0
+      old
+    end
+
+    def pre_inc
+      old = @value
+      @value = (old.is_a?(Integer) || old.is_a?(Float)) ? old + 1 : P.add(old, 1)
+      @pos = 0
+      @value
+    end
+
+    def post_dec
+      old = @value
+      @value = (old.is_a?(Integer) || old.is_a?(Float)) ? old - 1 : P.sub(old, 1)
+      @pos = 0
+      old
+    end
+
+    def pre_dec
+      old = @value
+      @value = (old.is_a?(Integer) || old.is_a?(Float)) ? old - 1 : P.sub(old, 1)
+      @pos = 0
+      @value
+    end
+
+    def add_assign(v)
+      cur = @value
+      if (cur.is_a?(Integer) || cur.is_a?(Float)) && (v.is_a?(Integer) || v.is_a?(Float))
+        cur = cur + v
+      else
+        cur = P.add(cur, v)
+      end
+      @value = cur
+      @pos = 0
+      cur
+    end
+
+    def sub_assign(v)
+      cur = @value
+      if (cur.is_a?(Integer) || cur.is_a?(Float)) && (v.is_a?(Integer) || v.is_a?(Float))
+        cur = cur - v
+      else
+        cur = P.sub(cur, v)
+      end
+      @value = cur
+      @pos = 0
+      cur
+    end
+
+    def mul_assign(v)
+      cur = @value
+      if (cur.is_a?(Integer) || cur.is_a?(Float)) && (v.is_a?(Integer) || v.is_a?(Float))
+        cur = cur * v
+      else
+        cur = P.mul(cur, v)
+      end
+      @value = cur
+      @pos = 0
+      cur
+    end
+
+    def div_assign(v)
+      cur = P.div(@value, v)
+      @value = cur
+      @pos = 0
+      cur
+    end
+
+    def mod_assign(v)
+      cur = P.mod(@value, v)
+      @value = cur
+      @pos = 0
+      cur
+    end
+
+    def pow_assign(v)
+      cur = P.pow(@value, v)
+      @value = cur
+      @pos = 0
+      cur
+    end
+
+    def concat_assign(v)
+      cur = @value
+      v = v.get if v.is_a?(Cell)
+      if cur.is_a?(String) && v.is_a?(String)
+        cur = cur + v
+      else
+        cur = P.concat(cur, v)
+      end
+      @value = cur
+      @pos = 0
+      cur
+    end
+
+    def lshift_assign(v)
+      cur = P.lshift(@value, v)
+      @value = cur
+      @pos = 0
+      cur
+    end
+
+    def rshift_assign(v)
+      cur = P.rshift(@value, v)
+      @value = cur
+      @pos = 0
+      cur
+    end
+
+    def band_assign(v)
+      cur = P.band(@value, v)
+      @value = cur
+      @pos = 0
+      cur
+    end
+
+    def bor_assign(v)
+      cur = P.bor(@value, v)
+      @value = cur
+      @pos = 0
+      cur
+    end
+
+    def bxor_assign(v)
+      cur = P.bxor(@value, v)
+      @value = cur
+      @pos = 0
+      cur
+    end
   end
 
   class ErrCell
@@ -47,10 +180,18 @@ module P
   class AV
     attr_accessor :class_name
 
-    def initialize(values = [])
+    def initialize(values = nil)
       @cells = []
       @class_name = nil
-      values.each { |v| @cells << (v.is_a?(Cell) ? v : Cell.new(v)) }
+      if values
+        i = 0
+        n = values.length
+        while i < n
+          v = values[i]
+          @cells << (v.is_a?(Cell) ? v : Cell.new(v))
+          i += 1
+        end
+      end
       @iter_keys = nil
       @iter_index = 0
     end
@@ -69,57 +210,77 @@ module P
 
     def clear
       @cells.clear
-      reset_iter
+      @iter_keys = nil
+      @iter_index = 0
       self
     end
 
     def raw(index)
-      index = P.int(index)
-      index = size + index if index < 0
-      return nil if index < 0 || index >= size
+      index = P.int(index) unless index.is_a?(Integer)
+      len = @cells.length
+      index += len if index < 0
+      return nil if index < 0 || index >= len
       @cells[index]
     end
 
     def cell(index, create = false)
-      index = P.int(index)
-      index = size + index if index < 0
+      index = P.int(index) unless index.is_a?(Integer)
+      if index < 0
+        index += @cells.length
+        return Cell.new(nil) unless create || index >= 0
+      end
       if create
         return Cell.new(nil) if index < 0
         while @cells.length <= index
           @cells << Cell.new(nil)
         end
-        @cells[index] = Cell.new(nil) if @cells[index].nil?
-        return @cells[index]
+        c = @cells[index]
+        if c.nil?
+          c = Cell.new(nil)
+          @cells[index] = c
+        end
+        return c
       end
-      raw(index) || Cell.new(nil)
+      return Cell.new(nil) if index < 0 || index >= @cells.length
+      @cells[index] || Cell.new(nil)
     end
 
     def get(index)
-      cell(index).get
+      index = P.int(index) unless index.is_a?(Integer)
+      len = @cells.length
+      index += len if index < 0
+      return nil if index < 0 || index >= len
+      c = @cells[index]
+      c ? c.get : nil
     end
 
     def set(index, value)
-      index = P.int(index)
-      index = size + index if index < 0
+      index = P.int(index) unless index.is_a?(Integer)
+      index += @cells.length if index < 0
       return nil if index < 0
       while @cells.length <= index
         @cells << Cell.new(nil)
       end
-      @cells[index] = Cell.new(nil) if @cells[index].nil?
-      @cells[index].set(value)
+      c = @cells[index]
+      if c.nil?
+        c = Cell.new(nil)
+        @cells[index] = c
+      end
+      c.set(value)
+      value
     end
 
     def exists(index)
-      index = P.int(index)
-      index = size + index if index < 0
-      return false if index < 0 || index >= size
+      index = P.int(index) unless index.is_a?(Integer)
+      index += @cells.length if index < 0
+      return false if index < 0 || index >= @cells.length
       !@cells[index].nil?
     end
 
     def delete(index)
-      index = P.int(index)
-      index = size + index if index < 0
-      return nil if index < 0 || index >= size
+      index = P.int(index) unless index.is_a?(Integer)
+      index += @cells.length if index < 0
+      return nil if index < 0 || index >= @cells.length
       c = @cells[index]
       @cells[index] = nil
       reset_iter
@@ -128,12 +289,16 @@ module P
 
     def push_cell(cell)
       @cells << (cell || Cell.new(nil))
-      reset_iter
+      @iter_keys = nil
+      @iter_index = 0
       self
     end
 
     def push(value)
-      push_cell(Cell.new(value))
+      @cells << Cell.new(value)
+      @iter_keys = nil
+      @iter_index = 0
+      self
     end
 
     def push_values(values)
@@ -142,13 +307,15 @@ module P
     end
 
     def pop_cell
-      reset_iter
+      @iter_keys = nil
+      @iter_index = 0
       c = @cells.pop
       c || Cell.new(nil)
     end
 
     def shift_cell
-      reset_iter
+      @iter_keys = nil
+      @iter_index = 0
       c = @cells.shift
       c || Cell.new(nil)
     end
@@ -228,34 +395,47 @@ module P
   class HV
     attr_accessor :class_name
 
-    def initialize(pairs = [])
+    def initialize(pairs = nil)
       @map = {}
       @class_name = nil
-      pairs.each { |pair| set(pair[0], pair[1]) }
+      if pairs
+        i = 0
+        n = pairs.length
+        while i < n
+          pair = pairs[i]
+          set(pair[0], pair[1])
+          i += 1
+        end
+      end
       @iter_keys = nil
       @iter_index = 0
     end
 
     def key(value)
-      P.str(value)
+      value.is_a?(String) ? value : P.str(value)
     end
 
     def cell(name, create = false)
       k = key(name)
       if create
-        @map[k] = Cell.new(nil) unless @map.key?(k)
-        reset_iter
+        unless @map.key?(k)
+          @map[k] = Cell.new(nil)
+        end
+        @iter_keys = nil
+        @iter_index = 0
       end
       @map[k] || Cell.new(nil)
     end
 
     def get(name)
-      cell(name).get
+      c = @map[key(name)]
+      c ? c.value : nil
     end
 
     def set(name, value)
       @map[key(name)] = Cell.new(value)
-      reset_iter
+      @iter_keys = nil
+      @iter_index = 0
       self
     end
 
@@ -264,7 +444,8 @@ module P
     end
 
     def delete(name)
-      reset_iter
+      @iter_keys = nil
+      @iter_index = 0
       cell = @map.delete(key(name))
       cell ? cell.get : nil
     end
@@ -275,7 +456,8 @@ module P
 
     def clear
       @map.clear
-      reset_iter
+      @iter_keys = nil
+      @iter_index = 0
       self
     end
 
@@ -384,16 +566,22 @@ module P
     Cell.new(value)
   end
 
-  def self.new_av(values = [])
+  def self.new_av(values = nil)
     AV.new(values)
   end
 
-  def self.new_hv(pairs = [])
+  def self.new_hv(pairs = nil)
     HV.new(pairs)
   end
 
   def self.named_sub(name)
-    Sub.new(Object.new.method(name))
+    key = str(name)
+    cache = (@named_subs ||= {})
+    sub = cache[key]
+    return sub unless sub.nil?
+    sub = Sub.new(Object.new.method(key))
+    cache[key] = sub
+    sub
   end
 
   def self.safe_name(name)
@@ -401,7 +589,11 @@ module P
   end
 
   def self.register_sub(pkg, name)
-    (@subs ||= {})[str(pkg) + "::" + str(name)] = "__perl_" + safe_name(str(pkg) + "::" + str(name))
+    full = str(pkg) + "::" + str(name)
+    (@subs ||= {})[full] = "__perl_" + safe_name(full)
+    @dispatch_cache = nil
+    @method_cache = nil
+    @named_subs = nil
   end
 
   def self.push_sub(sub)
@@ -422,34 +614,55 @@ module P
   def self.set_isa(klass, list)
     av = as_av(list)
     (@isa ||= {})[str(klass)] = av.values.map { |value| str(value) }
+    @dispatch_cache = nil
     av
+  end
+
+  def self.find_method(klass, name)
+    by_class = (@dispatch_cache ||= {})[klass]
+    if by_class
+      cached = by_class[name]
+      return cached unless cached.nil?
+    end
+    classes = [klass]
+    seen = {}
+    index = 0
+    subs = (@subs ||= {})
+    isa = (@isa ||= {})
+    while index < classes.length
+      current = classes[index]
+      index += 1
+      next if seen[current]
+      seen[current] = true
+      method_name = subs[current + "::" + name]
+      unless method_name.nil?
+        (by_class ||= ((@dispatch_cache ||= {})[klass] = {}))[name] = method_name
+        return method_name
+      end
+      parents = isa[current]
+      parents.each { |parent| classes << parent } if parents
+    end
+    nil
   end
 
   def self.dispatch(recv, name, args, want)
     recv = recv.get if recv.is_a?(Cell)
     klass = if (recv.is_a?(AV) || recv.is_a?(HV)) && recv.class_name && recv.class_name != ""
-             recv.class_name
-           else
-             str(recv)
-           end
+              recv.class_name
+            else
+              str(recv)
+            end
     as_av(args).cells.unshift(Cell.new(recv))
-    classes = [str(klass)]
-    seen = {}
-    index = 0
-    while index < classes.length
-      current = classes[index]
-      index += 1
-      next if seen[str(current)]
-      seen[str(current)] = true
-      full = str(current) + "::" + str(name)
-      method_name = (@subs ||= {})[full]
-      unless method_name.nil?
-        result = Object.new.method(method_name).call(args, want)
-        return as_av(result)
-      end
-      ((@isa ||= {})[str(current)] || []).each { |parent| classes << parent }
+    method_name = find_method(klass, name)
+    if method_name.nil?
+      raise Die, "Can't locate object method \"#{name}\" via package \"#{klass}\""
     end
-    raise Die, "Can't locate object method \"#{name}\" via package \"#{klass}\""
+    method = (@method_cache ||= {})[method_name]
+    if method.nil?
+      method = Object.new.method(method_name)
+      @method_cache[method_name] = method
+    end
+    as_av(method.call(args, want))
   end
 
   def self.call(code, args, want)
@@ -474,7 +687,9 @@ module P
   end
 
   def self.truthy(value)
-    value = value.get if value.is_a?(Cell)
+    return value != 0 if value.is_a?(Integer)
+    return value != "" && value != "0" if value.is_a?(String)
+    value = value.value if value.is_a?(Cell)
     return false if value.nil? || value == false
     return true if value == true
     return value != 0 if value.is_a?(Integer) || value.is_a?(Float)
@@ -492,13 +707,16 @@ module P
   end
 
   def self.str(value)
-    value = value.get if value.is_a?(Cell)
+    return value if value.is_a?(String)
+    if value.is_a?(Cell)
+      value = value.value
+      return value if value.is_a?(String)
+    end
     return "" if value.nil?
-    return "1" if value == true
-    return "" if value == false
     return value.to_s if value.is_a?(Integer)
     return "%.15g" % value if value.is_a?(Float)
-    return value if value.is_a?(String)
+    return "1" if value == true
+    return "" if value == false
     return "#{value.class_name}=ARRAY(0x#{value.object_id.to_s(16)})" if value.is_a?(AV) && value.class_name
     return "#{value.class_name}=HASH(0x#{value.object_id.to_s(16)})" if value.is_a?(HV) && value.class_name
     return "ARRAY(0x#{value.object_id.to_s(16)})" if value.is_a?(AV)
@@ -508,12 +726,15 @@ module P
   end
 
   def self.num(value)
-    value = value.get if value.is_a?(Cell)
+    return value if value.is_a?(Integer) || value.is_a?(Float)
+    if value.is_a?(Cell)
+      value = value.value
+      return value if value.is_a?(Integer) || value.is_a?(Float)
+    end
     return 0 if value.nil? || value == false
     return 1 if value == true
-    return value if value.is_a?(Integer) || value.is_a?(Float)
     return value.object_id if value.is_a?(AV) || value.is_a?(HV) || value.is_a?(Proc) || value.is_a?(Sub)
-    text = P.str(value)
+    text = value.is_a?(String) ? value : P.str(value)
     if text =~ /\A\s*([+-]?\d+)\z/
       return $1.to_i
     end
@@ -524,18 +745,46 @@ module P
   end
 
   def self.int(value)
+    return value if value.is_a?(Integer)
     num(value).to_i
   end
 
-  def self.add(a, b); num(a) + num(b); end
-  def self.sub(a, b); num(a) - num(b); end
-  def self.mul(a, b); num(a) * num(b); end
+  def self.add(a, b)
+    if a.is_a?(Integer)
+      return a + b if b.is_a?(Integer)
+    elsif a.is_a?(Float)
+      return a + b if b.is_a?(Integer) || b.is_a?(Float)
+    end
+    num(a) + num(b)
+  end
+
+  def self.sub(a, b)
+    if a.is_a?(Integer)
+      return a - b if b.is_a?(Integer)
+    elsif a.is_a?(Float)
+      return a - b if b.is_a?(Integer) || b.is_a?(Float)
+    end
+    num(a) - num(b)
+  end
+
+  def self.mul(a, b)
+    if a.is_a?(Integer)
+      return a * b if b.is_a?(Integer)
+    elsif a.is_a?(Float)
+      return a * b if b.is_a?(Integer) || b.is_a?(Float)
+    end
+    num(a) * num(b)
+  end
 
   def self.div(a, b)
+    if (a.is_a?(Integer) || a.is_a?(Float)) && (b.is_a?(Integer) || b.is_a?(Float))
+      return a.to_f / b.to_f
+    end
     num(a).to_f / num(b).to_f
   end
 
   def self.mod(a, b)
+    return a % b if a.is_a?(Integer) && b.is_a?(Integer)
     ia = int(a)
     ib = int(b)
     q = ia / ib
@@ -544,10 +793,10 @@ module P
   end
 
   def self.pow(a, b)
-    left = num(a)
-    right = num(b)
-    result = left ** right
-    result
+    if (a.is_a?(Integer) || a.is_a?(Float)) && (b.is_a?(Integer) || b.is_a?(Float))
+      return a ** b
+    end
+    num(a) ** num(b)
   end
 
   def self.lshift(a, b); int(a) << int(b); end
@@ -557,24 +806,207 @@ module P
   def self.bxor(a, b); int(a) ^ int(b); end
   def self.binvert(a); ~int(a); end
 
-  def self.concat(a, b); str(a) + str(b); end
-  def self.repeat(a, b); str(a) * int(b); end
+  def self.concat(a, b)
+    return a + b if a.is_a?(String) && b.is_a?(String)
+    str(a) + str(b)
+  end
 
-  def self.eq_num(a, b); num(a) == num(b) ? 1 : ""; end
-  def self.ne_num(a, b); num(a) != num(b) ? 1 : ""; end
-  def self.lt_num(a, b); num(a) < num(b) ? 1 : ""; end
-  def self.le_num(a, b); num(a) <= num(b) ? 1 : ""; end
-  def self.gt_num(a, b); num(a) > num(b) ? 1 : ""; end
-  def self.ge_num(a, b); num(a) >= num(b) ? 1 : ""; end
-  def self.cmp_num(a, b); num(a) <=> num(b); end
+  def self.repeat(a, b)
+    return a * b if a.is_a?(String) && b.is_a?(Integer)
+    str(a) * int(b)
+  end
 
-  def self.eq_str(a, b); str(a) == str(b) ? 1 : ""; end
-  def self.ne_str(a, b); str(a) != str(b) ? 1 : ""; end
-  def self.lt_str(a, b); str(a) < str(b) ? 1 : ""; end
-  def self.le_str(a, b); str(a) <= str(b) ? 1 : ""; end
-  def self.gt_str(a, b); str(a) > str(b) ? 1 : ""; end
-  def self.ge_str(a, b); str(a) >= str(b) ? 1 : ""; end
-  def self.cmp_str(a, b); str(a) <=> str(b); end
+  def self.eq_num(a, b)
+    if a.is_a?(Integer) && b.is_a?(Integer)
+      return a == b ? 1 : ""
+    end
+    if (a.is_a?(Integer) || a.is_a?(Float)) && (b.is_a?(Integer) || b.is_a?(Float))
+      return a == b ? 1 : ""
+    end
+    num(a) == num(b) ? 1 : ""
+  end
+
+  def self.ne_num(a, b)
+    if a.is_a?(Integer) && b.is_a?(Integer)
+      return a != b ? 1 : ""
+    end
+    if (a.is_a?(Integer) || a.is_a?(Float)) && (b.is_a?(Integer) || b.is_a?(Float))
+      return a != b ? 1 : ""
+    end
+    num(a) != num(b) ? 1 : ""
+  end
+
+  def self.lt_num(a, b)
+    if a.is_a?(Integer) && b.is_a?(Integer)
+      return a < b ? 1 : ""
+    end
+    if (a.is_a?(Integer) || a.is_a?(Float)) && (b.is_a?(Integer) || b.is_a?(Float))
+      return a < b ? 1 : ""
+    end
+    num(a) < num(b) ? 1 : ""
+  end
+
+  def self.le_num(a, b)
+    if a.is_a?(Integer) && b.is_a?(Integer)
+      return a <= b ? 1 : ""
+    end
+    if (a.is_a?(Integer) || a.is_a?(Float)) && (b.is_a?(Integer) || b.is_a?(Float))
+      return a <= b ? 1 : ""
+    end
+    num(a) <= num(b) ? 1 : ""
+  end
+
+  def self.gt_num(a, b)
+    if a.is_a?(Integer) && b.is_a?(Integer)
+      return a > b ? 1 : ""
+    end
+    if (a.is_a?(Integer) || a.is_a?(Float)) && (b.is_a?(Integer) || b.is_a?(Float))
+      return a > b ? 1 : ""
+    end
+    num(a) > num(b) ? 1 : ""
+  end
+
+  def self.ge_num(a, b)
+    if a.is_a?(Integer) && b.is_a?(Integer)
+      return a >= b ? 1 : ""
+    end
+    if (a.is_a?(Integer) || a.is_a?(Float)) && (b.is_a?(Integer) || b.is_a?(Float))
+      return a >= b ? 1 : ""
+    end
+    num(a) >= num(b) ? 1 : ""
+  end
+
+  def self.cmp_num(a, b)
+    if (a.is_a?(Integer) || a.is_a?(Float)) && (b.is_a?(Integer) || b.is_a?(Float))
+      return a <=> b
+    end
+    num(a) <=> num(b)
+  end
+
+  def self.eq_num_p(a, b)
+    if a.is_a?(Integer) && b.is_a?(Integer)
+      return a == b
+    end
+    if (a.is_a?(Integer) || a.is_a?(Float)) && (b.is_a?(Integer) || b.is_a?(Float))
+      return a == b
+    end
+    num(a) == num(b)
+  end
+
+  def self.ne_num_p(a, b)
+    if a.is_a?(Integer) && b.is_a?(Integer)
+      return a != b
+    end
+    if (a.is_a?(Integer) || a.is_a?(Float)) && (b.is_a?(Integer) || b.is_a?(Float))
+      return a != b
+    end
+    num(a) != num(b)
+  end
+
+  def self.lt_num_p(a, b)
+    if a.is_a?(Integer) && b.is_a?(Integer)
+      return a < b
+    end
+    if (a.is_a?(Integer) || a.is_a?(Float)) && (b.is_a?(Integer) || b.is_a?(Float))
+      return a < b
+    end
+    num(a) < num(b)
+  end
+
+  def self.le_num_p(a, b)
+    if a.is_a?(Integer) && b.is_a?(Integer)
+      return a <= b
+    end
+    if (a.is_a?(Integer) || a.is_a?(Float)) && (b.is_a?(Integer) || b.is_a?(Float))
+      return a <= b
+    end
+    num(a) <= num(b)
+  end
+
+  def self.gt_num_p(a, b)
+    if a.is_a?(Integer) && b.is_a?(Integer)
+      return a > b
+    end
+    if (a.is_a?(Integer) || a.is_a?(Float)) && (b.is_a?(Integer) || b.is_a?(Float))
+      return a > b
+    end
+    num(a) > num(b)
+  end
+
+  def self.ge_num_p(a, b)
+    if a.is_a?(Integer) && b.is_a?(Integer)
+      return a >= b
+    end
+    if (a.is_a?(Integer) || a.is_a?(Float)) && (b.is_a?(Integer) || b.is_a?(Float))
+      return a >= b
+    end
+    num(a) >= num(b)
+  end
+
+  def self.eq_str(a, b)
+    return a == b ? 1 : "" if a.is_a?(String) && b.is_a?(String)
+    str(a) == str(b) ? 1 : ""
+  end
+
+  def self.ne_str(a, b)
+    return a != b ? 1 : "" if a.is_a?(String) && b.is_a?(String)
+    str(a) != str(b) ? 1 : ""
+  end
+
+  def self.lt_str(a, b)
+    return a < b ? 1 : "" if a.is_a?(String) && b.is_a?(String)
+    str(a) < str(b) ? 1 : ""
+  end
+
+  def self.le_str(a, b)
+    return a <= b ? 1 : "" if a.is_a?(String) && b.is_a?(String)
+    str(a) <= str(b) ? 1 : ""
+  end
+
+  def self.gt_str(a, b)
+    return a > b ? 1 : "" if a.is_a?(String) && b.is_a?(String)
+    str(a) > str(b) ? 1 : ""
+  end
+
+  def self.ge_str(a, b)
+    return a >= b ? 1 : "" if a.is_a?(String) && b.is_a?(String)
+    str(a) >= str(b) ? 1 : ""
+  end
+
+  def self.cmp_str(a, b)
+    return a <=> b if a.is_a?(String) && b.is_a?(String)
+    str(a) <=> str(b)
+  end
+
+  def self.eq_str_p(a, b)
+    return a == b if a.is_a?(String) && b.is_a?(String)
+    str(a) == str(b)
+  end
+
+  def self.ne_str_p(a, b)
+    return a != b if a.is_a?(String) && b.is_a?(String)
+    str(a) != str(b)
+  end
+
+  def self.lt_str_p(a, b)
+    return a < b if a.is_a?(String) && b.is_a?(String)
+    str(a) < str(b)
+  end
+
+  def self.le_str_p(a, b)
+    return a <= b if a.is_a?(String) && b.is_a?(String)
+    str(a) <= str(b)
+  end
+
+  def self.gt_str_p(a, b)
+    return a > b if a.is_a?(String) && b.is_a?(String)
+    str(a) > str(b)
+  end
+
+  def self.ge_str_p(a, b)
+    return a >= b if a.is_a?(String) && b.is_a?(String)
+    str(a) >= str(b)
+  end
 
   def self.defined(value)
     value = value.get if value.is_a?(Cell)
@@ -597,8 +1029,11 @@ module P
   end
 
   def self.list_scalar(list)
-    return nil if !list.is_a?(AV) || list.empty?
-    list.get(list.last)
+    return nil unless list.is_a?(AV)
+    cells = list.cells
+    return nil if cells.empty?
+    c = cells[-1]
+    c ? c.get : nil
   end
 
   def self.list_from_cell(cell)
@@ -614,30 +1049,37 @@ module P
   end
 
   def self.av_get(av, index)
+    return av.get(index) if av.is_a?(AV)
     as_av(av).get(int(index))
   end
 
   def self.av_set(av, index, value)
+    return av.set(index, value) if av.is_a?(AV)
     as_av(av).set(int(index), value)
   end
 
   def self.av_cell(av, index)
+    return av.cell(index) if av.is_a?(AV)
     as_av(av).cell(int(index))
   end
 
   def self.av_lcell(av, index)
+    return av.cell(index, true) if av.is_a?(AV)
     as_av(av).cell(int(index), true)
   end
 
   def self.av_size(av)
+    return av.size if av.is_a?(AV)
     as_av(av).size
   end
 
   def self.av_last(av)
+    return av.last if av.is_a?(AV)
     as_av(av).last
   end
 
   def self.av_set_last(av, value)
+    return av.set_last(value) if av.is_a?(AV)
     as_av(av).set_last(value)
   end
 
@@ -646,22 +1088,27 @@ module P
   end
 
   def self.hv_get(hv, key)
+    return hv.get(key) if hv.is_a?(HV)
     as_hv(hv).get(key)
   end
 
   def self.hv_set(hv, key, value)
+    return hv.set(key, value) if hv.is_a?(HV)
     as_hv(hv).set(key, value)
   end
 
   def self.hv_lcell(hv, key)
+    return hv.cell(key, true) if hv.is_a?(HV)
     as_hv(hv).cell(key, true)
   end
 
   def self.hv_size(hv)
+    return hv.size if hv.is_a?(HV)
     as_hv(hv).size
   end
 
   def self.hv_pairs(hv)
+    return hv.pairs if hv.is_a?(HV)
     as_hv(hv).pairs
   end
 
@@ -949,12 +1396,23 @@ module P
   end
 
   def self.regexp(pattern, flags = "")
+    src = str(pattern)
+    fl = str(flags)
+    by_flags = (@regex_cache ||= {})[fl]
+    if by_flags
+      cached = by_flags[src]
+      return cached unless cached.nil?
+    else
+      by_flags = {}
+      @regex_cache[fl] = by_flags
+    end
     options = 0
-    flags = str(flags)
-    options |= Regexp::IGNORECASE if flags.include?("i")
-    options |= Regexp::EXTENDED if flags.include?("x")
-    options |= Regexp::MULTILINE if flags.include?("s")
-    Regexp.compile(translate_pattern(pattern, flags), options)
+    options |= Regexp::IGNORECASE if fl.include?("i")
+    options |= Regexp::EXTENDED if fl.include?("x")
+    options |= Regexp::MULTILINE if fl.include?("s")
+    re = Regexp.compile(translate_pattern(src, fl), options)
+    by_flags[src] = re
+    re
   end
 
   def self.as_regex(value)
@@ -968,10 +1426,10 @@ module P
   end
 
   def self.match(cell, pattern, global, want)
-    re = as_regex(pattern)
+    re = pattern.is_a?(Regexp) ? pattern : as_regex(pattern)
     text = str(cell.get)
-    global = truthy(global)
-    want = int(want)
+    global = global.is_a?(Integer) ? global != 0 : truthy(global)
+    want = want.is_a?(Integer) ? want : int(want)
 
     if global && want == 1
       pos = int(cell.pos)
@@ -1078,6 +1536,9 @@ module P
 
   def self.expand_replacement(raw, data, text)
     source = str(raw)
+    if !source.include?("\\") && !source.include?("$")
+      return source
+    end
     out = ""
     mode = nil
     i = 0
@@ -1177,9 +1638,10 @@ module P
   end
 
   def self.subst(cell, pattern, replacement, global, rmode = nil)
-    re = as_regex(pattern)
+    re = pattern.is_a?(Regexp) ? pattern : as_regex(pattern)
     text = str(cell.get)
-    r = truthy(rmode)
+    r = rmode.is_a?(Integer) ? rmode != 0 : truthy(rmode)
+    g = global.is_a?(Integer) ? global != 0 : truthy(global)
     out = ""
     pos = 0
     count = 0
@@ -1193,7 +1655,7 @@ module P
       remember_match(text, data)
       count += 1
       pos = last
-      break unless truthy(global)
+      break unless g
       if first == last
         break if last >= text.length
         out << text[last]
@@ -1211,9 +1673,10 @@ module P
   end
 
   def self.subst_eval(cell, pattern, callback, global, rmode = nil)
-    re = as_regex(pattern)
+    re = pattern.is_a?(Regexp) ? pattern : as_regex(pattern)
     text = str(cell.get)
-    r = truthy(rmode)
+    r = rmode.is_a?(Integer) ? rmode != 0 : truthy(rmode)
+    g = global.is_a?(Integer) ? global != 0 : truthy(global)
     out = ""
     pos = 0
     count = 0
@@ -1229,7 +1692,7 @@ module P
       out << str(repl)
       count += 1
       pos = last
-      break unless truthy(global)
+      break unless g
       if first == last
         break if last >= text.length
         out << text[last]
@@ -1644,12 +2107,14 @@ module P
   end
 
   def self.av_push_value(av, value)
+    return av.push(value) if av.is_a?(AV)
     target = as_av(av)
     target.push(value)
     target
   end
 
   def self.av_push_cell(av, cell)
+    return av.push_cell(cell) if av.is_a?(AV)
     target = as_av(av)
     target.push_cell(cell)
     target
