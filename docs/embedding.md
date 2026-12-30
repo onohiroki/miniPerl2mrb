@@ -46,7 +46,7 @@ print JSON::PP->new->canonical->encode($result), "\n";
 rite-meta/1
 language=perl
 compiler=miniperl2mrb
-compiler_version=0.3.4
+compiler_version=0.4.0
 requires=perllib
 embedded=perllib
 ```

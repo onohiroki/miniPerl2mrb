@@ -1,14 +1,10 @@
 module github.com/onohiroki/miniperl2mrb
 
-go 1.24
+go 1.25
 
 require (
-	github.com/onohiroki/go-mrbc v0.3.4
-	github.com/onohiroki/go-mrbvm v0.3.4
+	github.com/onohiroki/go-mrbc v0.4.0
+	github.com/onohiroki/go-mrbvm v0.4.0
 )
 
-require (
-	github.com/danielgatis/go-ruby-prism v1.3.0 // indirect
-	github.com/dlclark/regexp2 v1.11.5 // indirect
-	github.com/tetratelabs/wazero v1.9.0 // indirect
-)
+require github.com/dlclark/regexp2 v1.11.5 // indirect
