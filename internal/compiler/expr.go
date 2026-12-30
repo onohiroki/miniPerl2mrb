@@ -580,14 +580,17 @@ func (c *Compiler) compileShortCircuit(s *scope, e *syntax.BinaryExpr, dst int) 
 	c.compileExpr(s, e.Left, contextScalar, left)
 	elseLabel := s.asm.newLabel()
 	endLabel := s.asm.newLabel()
-	truth := s.alloc(1)
 	if e.Op == "//" {
-		defined := s.alloc(1)
-		c.emitModuleCall(s, "defined", []int{left}, defined)
-		c.emitTruthy(s, defined, truth)
-	} else {
-		c.emitTruthy(s, left, truth)
+		s.asm.jmpIf(bytecode.OpJMPNIL, left, elseLabel)
+		s.emitMove(dst, left)
+		s.asm.jmp(endLabel)
+		s.asm.bind(elseLabel)
+		c.compileExpr(s, e.Right, contextScalar, dst)
+		s.asm.bind(endLabel)
+		return
 	}
+	truth := s.alloc(1)
+	c.emitTruthy(s, left, truth)
 	if e.Op == "&&" || e.Op == "and" {
 		s.asm.jmpIf(bytecode.OpJMPIF, truth, elseLabel)
 		s.emitMove(dst, left)
@@ -602,10 +605,8 @@ func (c *Compiler) compileShortCircuit(s *scope, e *syntax.BinaryExpr, dst int) 
 }
 
 func (c *Compiler) compileTernary(s *scope, e *syntax.TernaryExpr, ctx exprContext, dst int) {
-	cond := s.alloc(1)
-	c.compileExpr(s, e.Cond, contextScalar, cond)
 	truth := s.alloc(1)
-	c.emitTruthy(s, cond, truth)
+	c.emitCondition(s, e.Cond, truth)
 	elseLabel := s.asm.newLabel()
 	endLabel := s.asm.newLabel()
 	s.asm.jmpIf(bytecode.OpJMPNOT, truth, elseLabel)
@@ -727,10 +728,48 @@ func (c *Compiler) assignList(s *scope, targets []syntax.Expr, list int, ctx exp
 	}
 }
 
+func compoundAssignMethod(op string) string {
+	switch op {
+	case "+=":
+		return "add_assign"
+	case "-=":
+		return "sub_assign"
+	case "*=":
+		return "mul_assign"
+	case "/=":
+		return "div_assign"
+	case "%=":
+		return "mod_assign"
+	case "**=":
+		return "pow_assign"
+	case ".=":
+		return "concat_assign"
+	case "<<=":
+		return "lshift_assign"
+	case ">>=":
+		return "rshift_assign"
+	case "&=":
+		return "band_assign"
+	case "|=":
+		return "bor_assign"
+	case "^=":
+		return "bxor_assign"
+	}
+	return ""
+}
+
 func (c *Compiler) compileCompoundAssign(s *scope, e *syntax.AssignExpr, dst int) {
 	if len(e.Targets) != 1 {
 		c.failNode(e, "compound assignment requires one target")
 		return
+	}
+	if method := compoundAssignMethod(e.Op); method != "" {
+		if cell, ok := c.simpleCellTarget(s, e.Targets[0]); ok {
+			right := s.alloc(1)
+			c.compileExpr(s, e.Value, contextScalar, right)
+			c.emitMethodCall(s, cell, method, []int{right}, dst)
+			return
+		}
 	}
 	old := s.alloc(1)
 	c.compileLValueRead(s, e.Targets[0], old)
@@ -779,6 +818,20 @@ func (c *Compiler) compileCompoundAssign(s *scope, e *syntax.AssignExpr, dst int
 }
 
 func (c *Compiler) compileInc(s *scope, e *syntax.IncExpr, dst int) {
+	if cell, ok := c.simpleCellTarget(s, e.Target); ok {
+		method := "post_inc"
+		if e.Op == "--" {
+			if e.Prefix {
+				method = "pre_dec"
+			} else {
+				method = "post_dec"
+			}
+		} else if e.Prefix {
+			method = "pre_inc"
+		}
+		c.emitMethodCall(s, cell, method, nil, dst)
+		return
+	}
 	old := s.alloc(1)
 	c.compileLValueRead(s, e.Target, old)
 	one := s.alloc(1)
@@ -958,13 +1011,18 @@ func (c *Compiler) ensureContainer(s *scope, value int, cell int, sigil byte, ds
 		actual = s.alloc(1)
 		c.emitMethodCall(s, cell, "get", nil, actual)
 	}
-	defined := s.alloc(1)
-	c.emitModuleCall(s, "defined", []int{actual}, defined)
-	truth := s.alloc(1)
-	c.emitTruthy(s, defined, truth)
 	have := s.asm.newLabel()
+	create := s.asm.newLabel()
 	end := s.asm.newLabel()
-	s.asm.jmpIf(bytecode.OpJMPIF, truth, have)
+	s.asm.jmpIf(bytecode.OpJMPNIL, actual, create)
+	s.asm.bind(have)
+	if sigil == '%' {
+		c.emitModuleCall(s, "as_hv", []int{actual}, dst)
+	} else {
+		c.emitModuleCall(s, "as_av", []int{actual}, dst)
+	}
+	s.asm.jmp(end)
+	s.asm.bind(create)
 	created := s.alloc(1)
 	if sigil == '%' {
 		c.emitNewHV(s, created)
@@ -978,13 +1036,6 @@ func (c *Compiler) ensureContainer(s *scope, value int, cell int, sigil byte, ds
 		c.compileLValueWrite(s, node.(syntax.Expr), created)
 	}
 	s.emitMove(dst, created)
-	s.asm.jmp(end)
-	s.asm.bind(have)
-	if sigil == '%' {
-		c.emitModuleCall(s, "as_hv", []int{actual}, dst)
-	} else {
-		c.emitModuleCall(s, "as_av", []int{actual}, dst)
-	}
 	s.asm.bind(end)
 }
 
@@ -1489,11 +1540,11 @@ func (c *Compiler) compileMapGrep(s *scope, e *syntax.CallExpr, ctx exprContext,
 	s.asm.bind(start)
 	size := s.alloc(1)
 	c.emitModuleCall(s, "av_size", []int{input}, size)
-	cond := s.alloc(1)
-	c.emitModuleCall(s, "lt_num", []int{index, size}, cond)
-	truth := s.alloc(1)
-	c.emitTruthy(s, cond, truth)
-	s.asm.jmpIf(bytecode.OpJMPNOT, truth, end)
+	cond := s.alloc(2)
+	s.emitMove(cond, index)
+	s.emitMove(cond+1, size)
+	s.emit(bytecode.OpLT, uint32(cond))
+	s.asm.jmpIf(bytecode.OpJMPNOT, cond, end)
 	cell := s.alloc(1)
 	c.emitModuleCall(s, "av_cell", []int{input, index}, cell)
 	s.emitMove(slot, cell)
@@ -1513,9 +1564,7 @@ func (c *Compiler) compileMapGrep(s *scope, e *syntax.CallExpr, ctx exprContext,
 	}
 	s.loops = s.loops[:len(s.loops)-1]
 	s.asm.bind(continueLabel)
-	one := s.alloc(1)
-	c.compileInteger(s, one, 1)
-	c.emitModuleCall(s, "add", []int{index, one}, index)
+	s.emit(bytecode.OpADDI, uint32(index), 1)
 	s.asm.jmp(start)
 	s.asm.bind(end)
 	if ctx == contextScalar {
@@ -1572,9 +1621,31 @@ func isKnownScalarBuiltin(name string) bool {
 	return false
 }
 
+func (c *Compiler) scalarArgExpr(s *scope, e syntax.Expr) bool {
+	if call, ok := e.(*syntax.CallExpr); ok {
+		if _, isSub := c.resolveSub(s, call.Name); isSub {
+			return false
+		}
+		if call.Name == "localtime" || call.Name == "gmtime" {
+			return false
+		}
+	}
+	return needsScalarWrap(e)
+}
+
 func (c *Compiler) compileArgsList(s *scope, args []syntax.Expr, dst int) {
 	c.emitNewAV(s, dst)
 	for _, arg := range args {
+		if cell, ok := c.simpleCellTarget(s, arg); ok {
+			c.emitModuleCall(s, "av_push_cell", []int{dst, cell}, dst)
+			continue
+		}
+		if c.scalarArgExpr(s, arg) {
+			value := s.alloc(1)
+			c.compileExpr(s, arg, contextScalar, value)
+			c.emitModuleCall(s, "av_push_value", []int{dst, value}, dst)
+			continue
+		}
 		part := s.alloc(1)
 		c.compileExpr(s, arg, contextList, part)
 		c.emitModuleCall(s, "av_concat", []int{dst, part}, dst)

@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 
@@ -48,6 +49,7 @@ type Compiler struct {
 	nextRangeID  int64
 	libPaths     []string
 	loaded       map[string]bool
+	currentSub   bool
 }
 
 func Compile(ctx context.Context, program *syntax.Program, file string, opts Options) (*bytecode.Irep, error) {
@@ -72,6 +74,7 @@ func Compile(ctx context.Context, program *syntax.Program, file string, opts Opt
 		compiledSubs: make(map[string]bool),
 		fileGlobals:  make(map[string]string),
 		loaded:       make(map[string]bool),
+		currentSub:   usesCurrentSub(program),
 	}
 	for _, p := range opts.ModulePaths {
 		if p == "" {
@@ -378,6 +381,134 @@ func (c *Compiler) emitMethodCall(s *scope, recv int, method string, args []int,
 
 func (c *Compiler) emitTruthy(s *scope, value, dst int) {
 	c.emitModuleCall(s, "truthy", []int{value}, dst)
+}
+
+func comparisonPredicate(op string) string {
+	switch op {
+	case "==":
+		return "eq_num_p"
+	case "!=":
+		return "ne_num_p"
+	case "<":
+		return "lt_num_p"
+	case "<=":
+		return "le_num_p"
+	case ">":
+		return "gt_num_p"
+	case ">=":
+		return "ge_num_p"
+	case "eq":
+		return "eq_str_p"
+	case "ne":
+		return "ne_str_p"
+	case "lt":
+		return "lt_str_p"
+	case "le":
+		return "le_str_p"
+	case "gt":
+		return "gt_str_p"
+	case "ge":
+		return "ge_str_p"
+	}
+	return ""
+}
+
+func (c *Compiler) emitCondition(s *scope, e syntax.Expr, dst int) {
+	if bin, ok := e.(*syntax.BinaryExpr); ok {
+		if method := comparisonPredicate(bin.Op); method != "" {
+			left, right := s.alloc(1), s.alloc(1)
+			c.compileExpr(s, bin.Left, contextScalar, left)
+			c.compileExpr(s, bin.Right, contextScalar, right)
+			c.emitModuleCall(s, method, []int{left, right}, dst)
+			return
+		}
+	}
+	value := s.alloc(1)
+	c.compileExpr(s, e, contextScalar, value)
+	c.emitTruthy(s, value, dst)
+}
+
+func isPlainScalarVar(v *syntax.VarExpr) bool {
+	if v == nil || v.Sigil != '$' || v.Deref || v.Base != nil {
+		return false
+	}
+	if isMatchVariable(v) || strings.HasPrefix(v.Name, "#") {
+		return false
+	}
+	switch v.Name {
+	case "0", "$", "?", "!", ".", "^O", "^X", "@":
+		return false
+	}
+	return true
+}
+
+func (c *Compiler) simpleCellTarget(s *scope, e syntax.Expr) (int, bool) {
+	v, ok := e.(*syntax.VarExpr)
+	if !ok || !isPlainScalarVar(v) {
+		return 0, false
+	}
+	key := s.key(v)
+	if slot, level, ok := s.lookupLocalLevel(key); ok {
+		if level < 0 {
+			return slot, true
+		}
+		cell := s.alloc(1)
+		s.emit(bytecode.OpGETUPVAR, uint32(cell), uint32(slot), uint32(level))
+		return cell, true
+	}
+	if _, global := c.fileGlobals[key]; global {
+		cell := s.alloc(1)
+		c.ensureGlobal(s, v, cell)
+		return cell, true
+	}
+	if v.Package != "" {
+		c.fileGlobals[key] = globalName(key)
+		cell := s.alloc(1)
+		c.ensureGlobal(s, v, cell)
+		return cell, true
+	}
+	return 0, false
+}
+
+func usesCurrentSub(program *syntax.Program) bool {
+	if program == nil {
+		return false
+	}
+	return valueUsesCurrentSub(reflect.ValueOf(program))
+}
+
+func valueUsesCurrentSub(v reflect.Value) bool {
+	if !v.IsValid() {
+		return false
+	}
+	switch v.Kind() {
+	case reflect.Pointer:
+		if v.IsNil() {
+			return false
+		}
+		if call, ok := v.Interface().(*syntax.CallExpr); ok && call.Name == "__SUB__" {
+			return true
+		}
+		return valueUsesCurrentSub(v.Elem())
+	case reflect.Interface:
+		if v.IsNil() {
+			return false
+		}
+		return valueUsesCurrentSub(v.Elem())
+	case reflect.Struct:
+		for i := 0; i < v.NumField(); i++ {
+			if valueUsesCurrentSub(v.Field(i)) {
+				return true
+			}
+		}
+	case reflect.Slice, reflect.Array:
+		for i := 0; i < v.Len(); i++ {
+			if valueUsesCurrentSub(v.Index(i)) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (c *Compiler) compileStringLiteral(s *scope, dst int, value string) {

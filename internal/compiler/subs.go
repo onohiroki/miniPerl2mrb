@@ -113,15 +113,20 @@ func (c *Compiler) compileSubDefinition(parent *scope, sub *syntax.SubStmt) {
 	child.localScopes[0]["@::_"] = 1
 	child.emit(bytecode.OpENTER, uint32(2)<<18)
 	mname := subMethodName(sub.Package + "::" + sub.Name)
-	subName := child.alloc(1)
-	c.compileStringLiteral(child, subName, mname)
-	subRef := child.alloc(1)
-	c.emitModuleCall(child, "named_sub", []int{subName}, subRef)
-	push := child.alloc(1)
-	c.emitModuleCall(child, "push_sub", []int{subRef}, push)
+	if c.currentSub {
+		subName := child.alloc(1)
+		c.compileStringLiteral(child, subName, mname)
+		subRef := child.alloc(1)
+		c.emitModuleCall(child, "named_sub", []int{subName}, subRef)
+		push := child.alloc(1)
+		c.emitModuleCall(child, "push_sub", []int{subRef}, push)
+	}
 	result := child.alloc(1)
 	c.compileBodyValue(child, sub.Body, contextList, result)
-	c.emitModuleCall(child, "pop_sub", nil, push)
+	if c.currentSub {
+		push := child.alloc(1)
+		c.emitModuleCall(child, "pop_sub", nil, push)
+	}
 	copy := child.alloc(1)
 	c.emitModuleCall(child, "av_copy_values", []int{result}, copy)
 	child.emit(bytecode.OpRETURN, uint32(copy))
@@ -185,9 +190,28 @@ func (c *Compiler) compileAnonymousSub(s *scope, e *syntax.AnonymousSubExpr, dst
 	s.emit(bytecode.OpLAMBDA, uint32(dst), uint32(index))
 }
 
+func (c *Compiler) returnScalarExpr(s *scope, e syntax.Expr) bool {
+	if v, ok := e.(*syntax.VarExpr); ok {
+		return v.Sigil == '$'
+	}
+	return c.scalarArgExpr(s, e)
+}
+
 func (c *Compiler) compileReturn(s *scope, st *syntax.ReturnStmt) {
 	if s.kind != 1 {
 		c.failNode(st, "return outside a subroutine")
+		return
+	}
+	if st.Value != nil && c.returnScalarExpr(s, st.Value) {
+		value := s.alloc(1)
+		c.compileExpr(s, st.Value, contextScalar, value)
+		if c.currentSub {
+			pop := s.alloc(1)
+			c.emitModuleCall(s, "pop_sub", nil, pop)
+		}
+		copy := s.alloc(1)
+		c.emitModuleCall(s, "list_from_value", []int{value}, copy)
+		s.emit(bytecode.OpRETURN, uint32(copy))
 		return
 	}
 	value := s.alloc(1)
@@ -196,8 +220,10 @@ func (c *Compiler) compileReturn(s *scope, st *syntax.ReturnStmt) {
 	} else {
 		c.compileExpr(s, st.Value, contextList, value)
 	}
-	pop := s.alloc(1)
-	c.emitModuleCall(s, "pop_sub", nil, pop)
+	if c.currentSub {
+		pop := s.alloc(1)
+		c.emitModuleCall(s, "pop_sub", nil, pop)
+	}
 	copy := s.alloc(1)
 	c.emitModuleCall(s, "av_copy_values", []int{value}, copy)
 	s.emit(bytecode.OpRETURN, uint32(copy))
@@ -231,13 +257,8 @@ func (c *Compiler) ensureGlobal(s *scope, v *syntax.VarExpr, dst int) {
 		return
 	}
 	s.emit(bytecode.OpGETGV, uint32(dst), s.sym(name))
-	defined := s.alloc(1)
-	c.emitModuleCall(s, "defined", []int{dst}, defined)
-	truth := s.alloc(1)
-	c.emitTruthy(s, defined, truth)
-	have := s.asm.newLabel()
 	end := s.asm.newLabel()
-	s.asm.jmpIf(bytecode.OpJMPIF, truth, have)
+	s.asm.jmpIf(bytecode.OpJMPIF, dst, end)
 	created := s.alloc(1)
 	switch v.Sigil {
 	case '$':
@@ -249,8 +270,6 @@ func (c *Compiler) ensureGlobal(s *scope, v *syntax.VarExpr, dst int) {
 	}
 	s.emit(bytecode.OpSETGV, uint32(created), s.sym(name))
 	s.emitMove(dst, created)
-	s.asm.jmp(end)
-	s.asm.bind(have)
 	s.asm.bind(end)
 }
 

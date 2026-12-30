@@ -222,10 +222,8 @@ func (c *Compiler) compileUse(s *scope, st *syntax.UseStmt) {
 func (c *Compiler) compileIf(s *scope, st *syntax.IfStmt) {
 	end := s.asm.newLabel()
 	next := s.asm.newLabel()
-	cond := s.alloc(1)
-	c.compileExpr(s, st.Cond, contextScalar, cond)
 	truth := s.alloc(1)
-	c.emitTruthy(s, cond, truth)
+	c.emitCondition(s, st.Cond, truth)
 	if st.Unless {
 		s.asm.jmpIf(bytecode.OpJMPIF, truth, next)
 	} else {
@@ -238,8 +236,7 @@ func (c *Compiler) compileIf(s *scope, st *syntax.IfStmt) {
 	s.asm.bind(next)
 	for _, branch := range st.Elifs {
 		branchNext := s.asm.newLabel()
-		c.compileExpr(s, branch.Cond, contextScalar, cond)
-		c.emitTruthy(s, cond, truth)
+		c.emitCondition(s, branch.Cond, truth)
 		s.asm.jmpIf(bytecode.OpJMPNOT, truth, branchNext)
 		for _, child := range branch.Body {
 			c.compileStmt(s, child)
@@ -260,10 +257,8 @@ func (c *Compiler) compileWhile(s *scope, st *syntax.WhileStmt) {
 	continueLabel := s.asm.newLabel()
 	end := s.asm.newLabel()
 	s.asm.bind(start)
-	cond := s.alloc(1)
-	c.compileExpr(s, st.Cond, contextScalar, cond)
 	truth := s.alloc(1)
-	c.emitTruthy(s, cond, truth)
+	c.emitCondition(s, st.Cond, truth)
 	if st.Until {
 		s.asm.jmpIf(bytecode.OpJMPIF, truth, end)
 	} else {
@@ -294,10 +289,8 @@ func (c *Compiler) compileFor(s *scope, st *syntax.ForStmt) {
 	end := s.asm.newLabel()
 	s.asm.bind(start)
 	if st.Cond != nil {
-		cond := s.alloc(1)
-		c.compileExpr(s, st.Cond, contextScalar, cond)
 		truth := s.alloc(1)
-		c.emitTruthy(s, cond, truth)
+		c.emitCondition(s, st.Cond, truth)
 		s.asm.jmpIf(bytecode.OpJMPNOT, truth, end)
 	}
 	s.loops = append(s.loops, loopInfo{label: st.Label, breakLabel: end, continueLabel: continueLabel, redoLabel: start})
@@ -343,11 +336,11 @@ func (c *Compiler) compileForeach(s *scope, st *syntax.ForeachStmt) {
 	s.asm.bind(start)
 	size := s.alloc(1)
 	c.emitModuleCall(s, "av_size", []int{list}, size)
-	cond := s.alloc(1)
-	c.emitModuleCall(s, "lt_num", []int{index, size}, cond)
-	truth := s.alloc(1)
-	c.emitTruthy(s, cond, truth)
-	s.asm.jmpIf(bytecode.OpJMPNOT, truth, end)
+	cond := s.alloc(2)
+	s.emitMove(cond, index)
+	s.emitMove(cond+1, size)
+	s.emit(bytecode.OpLT, uint32(cond))
+	s.asm.jmpIf(bytecode.OpJMPNOT, cond, end)
 	cell := s.alloc(1)
 	c.emitModuleCall(s, "av_cell", []int{list, index}, cell)
 	s.emitMove(slot, cell)
@@ -358,9 +351,7 @@ func (c *Compiler) compileForeach(s *scope, st *syntax.ForeachStmt) {
 	}
 	s.loops = s.loops[:len(s.loops)-1]
 	s.asm.bind(continueLabel)
-	one := s.alloc(1)
-	c.compileInteger(s, one, 1)
-	c.emitModuleCall(s, "add", []int{index, one}, index)
+	s.emit(bytecode.OpADDI, uint32(index), 1)
 	s.asm.jmp(start)
 	s.asm.bind(end)
 	s.popLocals(loopN, loopSP)
@@ -422,10 +413,8 @@ func (c *Compiler) compileDo(s *scope, st *syntax.DoStmt) {
 	s.popLocals(savedN, savedSP)
 	s.loops = s.loops[:len(s.loops)-1]
 	s.asm.bind(continueLabel)
-	cond := s.alloc(1)
-	c.compileExpr(s, st.Cond, contextScalar, cond)
 	truth := s.alloc(1)
-	c.emitTruthy(s, cond, truth)
+	c.emitCondition(s, st.Cond, truth)
 	if st.Until {
 		s.asm.jmpIf(bytecode.OpJMPIF, truth, end)
 	} else {
